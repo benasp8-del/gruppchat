@@ -1,0 +1,41 @@
+#admin-modal { z-index: 300; --primary: #8b5cf6; }
+#admin-modal [hidden], #gc2-suspended[hidden] { display: none !important; }
+#admin-modal .admin-shell { max-width: 1240px; }
+#admin-modal .admin-header-actions { display: flex; align-items: center; gap: .75rem; }
+#admin-modal .admin-workspace { min-height: 0; }
+#admin-modal .admin-nav-item:focus-visible, #admin-modal .btn:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 2px; }
+#admin-modal #admin-auth { flex: 1; }
+#admin-modal .gc2-auth-form { max-width: 26rem; margin: 1rem auto; }
+#admin-modal h2 { margin: 0 0 .85rem; }
+#admin-modal h3 { margin-top: 0; }
+#admin-modal form { display: grid; gap: .65rem; }
+#admin-modal label { display: grid; gap: .3rem; margin: 0; }
+#admin-modal input, #admin-modal textarea, #admin-modal select { width: 100%; padding: .65rem; background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: .5rem; font: inherit; }
+#admin-modal textarea { resize: vertical; }
+#admin-modal .gc2-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin: .75rem 0; }
+#admin-modal .gc2-panel { background: var(--surface2); border: 1px solid var(--border); padding: 1rem; border-radius: .75rem; margin-bottom: .75rem; }
+#admin-modal .gc2-panel p { margin: .5rem 0; overflow-wrap: anywhere; }
+#admin-modal .gc2-panel h3 { margin: 0 0 .5rem; }
+#admin-modal .gc2-row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin: .6rem 0; }
+#admin-modal .gc2-stat b { display: block; font-size: 1.65rem; }
+#admin-modal .gc2-table { max-width: 100%; overflow-x: auto; margin: .75rem 0; }
+#admin-modal table { border-collapse: collapse; width: 100%; }
+#admin-modal th, #admin-modal td { border-bottom: 1px solid var(--border); padding: .6rem; text-align: left; vertical-align: top; }
+#admin-modal td code { font-size: .75rem; overflow-wrap: anywhere; }
+#admin-modal pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .35rem 0; }
+#admin-modal .gc2-chart { display: grid; gap: .45rem; }
+#admin-modal .gc2-chart-row { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 3rem; align-items: center; gap: .5rem; }
+#admin-modal .gc2-track { background: var(--border); border-radius: .3rem; overflow: hidden; }
+#admin-modal .gc2-bar { display: block; height: .75rem; background: var(--primary); }
+#admin-modal #admin-feedback { padding: .65rem 1rem; border-top: 1px solid var(--border); white-space: pre-wrap; }
+#admin-modal #admin-feedback[data-error="true"] { color: #fca5a5; }
+#admin-modal .gc2-confirm { border: 1px solid var(--primary); }
+#admin-start-btn { margin-top: .5rem; }
+#gc2-suspended { z-index: 210; }
+.gc2-report { padding: .65rem; border: 1px solid var(--border); border-radius: .65rem; margin-top: .5rem; }
+.gc2-report label { display: inline-flex; gap: .4rem; align-items: center; }
+.gc2-report select { background: var(--surface2); color: var(--text); padding: .3rem; }
+@media (max-width: 850px) {
+  #admin-modal { padding: 0; }
+  #admin-modal .admin-content { padding: .85rem; }
+}
