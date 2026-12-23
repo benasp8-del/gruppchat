@@ -1,8 +1,9 @@
 import { deployment, sandbox } from './config.js';
+import { validClientKey } from './backend.js';
 
 export async function connectAdmin() {
   if (!sandbox && deployment.loadAdminDemo) return deployment.loadAdminDemo();
-  if (!sandbox || sandbox.url !== deployment.allowedUrl || !sandbox.publishableKey?.startsWith('sb_publishable_')) {
+  if (!sandbox || sandbox.url !== deployment.allowedUrl || !validClientKey(sandbox)) {
     throw new Error('Adminpanelen har en ogiltig projektkonfiguration.');
   }
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm');

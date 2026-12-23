@@ -18,7 +18,7 @@ export function cursor(row) {
 
 export async function connect(config) {
   if (!config && deployment.loadChatDemo) return deployment.loadChatDemo();
-  if (!config || config.url !== deployment.allowedUrl || !config.publishableKey?.startsWith('sb_publishable_')) {
+  if (!config || config.url !== deployment.allowedUrl || !validClientKey(config)) {
     throw new Error('Supabase-konfigurationen är ogiltig för den här versionen.');
   }
   if (deployment.requireCaptcha && !config.turnstileSiteKey) {
@@ -80,4 +80,9 @@ export async function connect(config) {
       };
     }
   };
+}
+
+export function validClientKey(config) {
+  return config.publishableKey?.startsWith('sb_publishable_') ||
+    (deployment.localIntegration === true && config.url === 'http://127.0.0.1:54321' && /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(config.publishableKey));
 }

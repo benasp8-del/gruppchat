@@ -1,6 +1,7 @@
 import { connectAdmin } from './admin-backend.js';
 import { deployment, sandbox } from './config.js';
 import { captchaToken } from './turnstile.js';
+import { activityChart } from './charts.js';
 
 const $ = id => document.getElementById(id);
 const modal = $('admin-modal');
@@ -22,11 +23,13 @@ let activeSession;
 let adminExpiresAt;
 let adminExpiryTimer;
 let previousFocus;
+let overviewCache;
+let lastOverviewProbe;
 const lists = {
-  users: { search: '', offset: 0 },
+  users: { search: '', offset: 0, sort: 'name', status: 'all' },
   rooms: { search: '', offset: 0 },
-  moderation: { status: 'open', offset: 0 },
-  audit: { offset: 0 }
+  moderation: { status: 'open', category: 'all', search: '', offset: 0 },
+  audit: { search: '', offset: 0 }
 };
 
 function el(tag, text = '', className = '') {
@@ -115,6 +118,7 @@ async function backend() {
   return backendPromise;
 }
 async function rpc(name, args) {
+  if (['set_pause', 'set_announcement', 'suspend', 'archive_room', 'resolve_report'].includes(name)) overviewCache = null;
   try {
     return await (await backend()).rpc(name, args);
   } catch (error) {
@@ -187,6 +191,7 @@ async function authorize() {
   const server = await backend();
   const session = await server.session();
   if (serial !== authVersion || modal.hidden) return;
+  if (activeSession?.user.id !== session?.user.id) overviewCache = null;
   if (!session) { authForm(); return; }
   if (session.user.is_anonymous || !session.user.email_confirmed_at) {
     await server.signOut();
@@ -285,6 +290,7 @@ modal.addEventListener('keydown', event => {
   else if (!event.shiftKey && document.activeElement === items.at(-1)) { event.preventDefault(); items[0].focus(); }
 });
 $('admin-signout').onclick = async () => {
+  overviewCache = null;
   try {
     await (await backend()).signOut();
     authForm();
@@ -345,15 +351,34 @@ function pagination(state, rows, result) {
   return bar;
 }
 function loadOverview() {
-  return rpc('overview');
+  if (overviewCache?.expires > Date.now() || overviewCache?.pending) return overviewCache.pending || overviewCache.data;
+  const entry = {};
+  const started = performance.now();
+  entry.pending = rpc('overview').then(data => {
+    lastOverviewProbe = { ms: Math.round(performance.now()-started), at: new Date().toISOString() };
+    if (overviewCache === entry) overviewCache = { data, expires: Date.now() + 15000 };
+    return data;
+  }, error => {
+    if (overviewCache === entry) overviewCache = null;
+    throw error;
+  });
+  overviewCache = entry;
+  return entry.pending;
 }
 async function loadSection(key) {
   switch (key) {
-    case 'overview': case 'stats': case 'supabase': return await loadOverview();
-    case 'users': return await rpc('users', { p_search: lists.users.search || null, p_limit: LIMIT, p_offset: lists.users.offset });
+    case 'overview': case 'stats': return await loadOverview();
+    case 'supabase': {
+      const [overview, operations] = await Promise.all([loadOverview(), rpc('operations')]);
+      return { ...overview, ...operations.schedule };
+    }
+    case 'users': return await rpc('user_directory', { p_search: lists.users.search || null, p_limit: LIMIT, p_offset: lists.users.offset,
+      p_sort: lists.users.sort, p_status: lists.users.status });
     case 'rooms': return await rpc('rooms', { p_search: lists.rooms.search || null, p_limit: LIMIT, p_offset: lists.rooms.offset });
-    case 'moderation': return await rpc('reports', { p_status: lists.moderation.status, p_limit: LIMIT, p_offset: lists.moderation.offset });
-    case 'audit': return await rpc('audit', { p_limit: LIMIT, p_offset: lists.audit.offset });
+    case 'moderation': return await rpc('reports_filter', { p_status: lists.moderation.status, p_category: lists.moderation.category,
+      p_search: lists.moderation.search, p_limit: LIMIT, p_offset: lists.moderation.offset });
+    case 'audit': return await rpc('audit_filter', { p_search: lists.audit.search, p_limit: LIMIT, p_offset: lists.audit.offset });
+    case 'settings': return await rpc('operations');
     default: return null;
   }
 }
@@ -383,6 +408,9 @@ async function openPage(key) {
 }
 for (const [key, title] of Object.entries(titles)) {
   const button = action(title, () => openPage(key), 'admin-nav-item');
+  const icon = el('span', {overview:'▦',users:'◎',rooms:'#',stats:'▥',supabase:'◇',moderation:'⚑',audit:'≡',settings:'⚙'}[key], 'admin-nav-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  button.prepend(icon);
   button.dataset.page = key;
   nav.append(button);
 }
@@ -390,7 +418,7 @@ function metrics(source, entries) {
   const grid = el('div', '', 'gc2-grid');
   for (const [key, label] of entries) {
     const block = el('div', '', 'gc2-panel gc2-stat');
-    block.append(el('b', count(source?.[key])), el('span', label));
+    block.append(el('b', key === 'paused' ? source?.[key] ?? '—' : count(source?.[key])), el('span', label));
     grid.append(block);
   }
   return grid;
@@ -398,26 +426,35 @@ function metrics(source, entries) {
 const entries = [
   ['users', 'Användare'], ['rooms', 'Grupper'], ['archived_rooms', 'Arkiverade grupper'],
   ['messages', 'Meddelanden'], ['active_messages', 'Aktiva meddelanden'], ['images', 'Bilder'],
-  ['open_reports', 'Öppna rapporter'], ['suspended_users', 'Avstängda användare']
+  ['open_reports', 'Öppna rapporter'], ['suspended_users', 'Avstängda användare'], ['paused', 'Serverläge']
 ];
-function chart(data) {
-  const dayKey = day => String(day.date ?? day.day ?? '');
-  const days = Array.isArray(data) ? [...data].sort((a, b) => dayKey(a).localeCompare(dayKey(b))).slice(-7) : [];
-  if (!days.length) return el('p', 'Servern returnerade ingen daglig statistik.', 'hint');
-  const values = days.map(d => Number(d.count ?? d.messages ?? d.message_count));
-  const max = Math.max(1, ...values.filter(Number.isFinite));
-  const list = el('div', '', 'gc2-chart');
-  days.forEach((day, i) => {
-    const row = el('div', '', 'gc2-chart-row');
-    const track = el('div', '', 'gc2-track');
-    track.setAttribute('aria-hidden', 'true');
-    const bar = el('span', '', 'gc2-bar');
-    bar.style.width = (Number.isFinite(values[i]) ? values[i] / max * 100 : 0) + '%';
-    track.append(bar);
-    row.append(el('span', day.date ?? day.day ?? '—'), track, el('span', count(values[i])));
-    list.append(row);
-  });
-  return list;
+function activityPanel() {
+  const period = select([['24h','24 timmar'],['7d','7 dagar'],['30d','30 dagar'],['all','All tid']]);
+  period.value = '7d';
+  const series = select([['messages','Meddelanden'],['users','Nya användare'],['groups','Aktiva grupper'],['people','Aktiva skribenter']]);
+  const target = el('div');
+  const today = el('p', 'Aktiva idag: hämtar…');
+  const controls = el('div', '', 'gc21-controls');
+  controls.append(field('Period', period), field('Visa', series));
+  const cache = new Map();
+  let serial = 0;
+  async function draw() {
+    const request = ++serial;
+    const span = period.value;
+    target.textContent = 'Hämtar aktivitet…';
+    try {
+      if (!cache.has(span)) cache.set(span, rpc('activity', { p_period: span }).catch(error => { cache.delete(span); throw error; }));
+      const data = await cache.get(span);
+      if (request !== serial || !target.isConnected) return;
+      today.textContent = 'Aktiva idag: ' + count(data.today_active) + ' · Närvaro i appen, UTC';
+      target.replaceChildren(activityChart(data.points, series.selectedOptions[0].textContent, series.value));
+    } catch (error) {
+      if (request === serial && target.isConnected) target.textContent = error.message || 'Statistik kunde inte hämtas.';
+    }
+  }
+  period.onchange = series.onchange = draw;
+  queueMicrotask(draw);
+  return panel('Aktivitetsstatistik', controls, today, target);
 }
 async function controlAction(name, args, expected, success) {
   await rpc(name, args);
@@ -432,25 +469,26 @@ async function controlAction(name, args, expected, success) {
 }
 function overviewPage(data) {
   const c = data.control;
+  const manual = c?.manual_locked ?? c?.locked;
   const message = input('text', c?.message ?? '');
-  const announcement = el('textarea', c?.announcement ?? '');
-  announcement.maxLength = 500;
+  const announcement = el('textarea', c?.scheduled_announcement ? '' : c?.announcement ?? '');
+  announcement.maxLength = 300;
   const confirmHost = el('div');
-  const toggle = action(c?.locked ? 'Återgå till normalt' : 'Pausa hela chatten', () => {
+  const toggle = action(manual ? 'Häv manuell paus' : 'Pausa hela chatten', () => {
     if (typeof c?.locked !== 'boolean') throw new Error('Pausstatus saknas från servern.');
-    const locked = !c.locked;
+    const locked = !manual;
     const text = message.value.trim();
     confirmation(confirmHost, locked ? 'Pausa chatten' : 'Återuppta chatten',
       locked ? 'Servern stoppar nya skrivningar under pausen.' : 'Användare kan skriva igen.', () =>
-      controlAction('set_pause', { p_locked: locked, p_message: text }, result => result?.locked === locked, locked ? 'Chatten är pausad.' : 'Chatten är igång.'));
-  }, c?.locked ? 'btn' : 'btn danger');
+      controlAction('set_pause', { p_locked: locked, p_message: text }, result => (result?.manual_locked ?? result?.locked) === locked, locked ? 'Chatten är pausad.' : 'Den manuella pausen är hävd.'));
+  }, manual ? 'btn' : 'btn danger');
   const publish = text => confirmation(confirmHost, text ? 'Publicera globalt meddelande' : 'Ta bort globalt meddelande',
     text || 'Meddelandet försvinner för alla.', () => controlAction('set_announcement', { p_announcement: text },
-      result => (result?.announcement ?? '') === text, text ? 'Meddelandet är publicerat.' : 'Meddelandet är borttaget.'));
-  page.append(metrics(data, entries), panel('Meddelanden de senaste sju dagarna', chart(data.daily_messages)),
+      result => (result?.manual_announcement ?? result?.announcement ?? '') === text, text ? 'Meddelandet är sparat.' : 'Det manuella meddelandet är borttaget.'));
+  page.append(metrics({ ...data, paused: c?.locked ? 'Pausad' : 'Igång' }, entries), activityPanel(),
     panel('Serverkontroll', el('p', c?.locked === true ? 'Chatten är pausad.' : c?.locked === false ? 'Chatten är igång.' : 'Pausstatus saknas.'),
       field('Pausmeddelande', message), toggle),
-    panel('Globalt meddelande', field('Meddelande till alla', announcement),
+    panel('Globalt meddelande', ...(c?.scheduled_announcement ? [el('p', 'Ett schemalagt meddelande visas just nu.', 'hint')] : []), field('Meddelande till alla', announcement),
       action('Publicera', () => {
         if (!announcement.value.trim()) throw new Error('Skriv ett meddelande först.');
         publish(announcement.value.trim());
@@ -469,8 +507,13 @@ function usersPage(data) {
   const state = lists.users;
   const rows = records(data, 'users');
   const detail = el('div');
-  page.append(toolbar(state, 'Sök användare'), detail, table(
-    ['Namn och användar-ID', 'Grupper', 'Meddelanden', 'Registrerad', 'Status', 'Åtgärd'],
+  const sort = select([['name','Namn'],['recent','Senast aktiv'],['created','Registrerad'],['messages','Meddelanden']]);
+  const filter = select([['all','Alla'],['online','Online'],['offline','Offline'],['suspended','Avstängda']]);
+  sort.value = state.sort; filter.value = state.status;
+  sort.onchange = filter.onchange = () => { state.sort = sort.value; state.status = filter.value; state.offset = 0; void openPage('users'); };
+  const filters = el('div', '', 'gc21-controls'); filters.append(field('Sortera', sort), field('Konton', filter));
+  page.append(toolbar(state, 'Sök användare'), filters, detail, table(
+    ['Namn och användar-ID', 'Grupper', 'Meddelanden', 'Registrerad', 'Närvaro', 'Senast aktiv', 'Kontostatus', 'Åtgärd'],
     rows.map(row => {
       const id = row.user_id ?? row.id;
       const name = row.display_name ?? row.username ?? 'Okänt namn';
@@ -489,8 +532,11 @@ function usersPage(data) {
           if (currentPage === 'users') { await openPage('users'); feedback('Avstängningsstatus uppdaterad.'); }
         }, true, suspended ? [] : [field('Minuter (valfritt, tomt betyder tills vidare)', minutes)]);
       });
+      const minutesAgo = Math.max(0, Math.floor((Date.now() - Date.parse(row.seen_at)) / 60000));
+      const seen = Number.isFinite(minutesAgo) ? minutesAgo < 60 ? `För ${minutesAgo} min sedan` : time(row.seen_at) : 'Ingen närvaro registrerad';
       return [identity, count(row.group_count ?? row.room_count ?? row.rooms_count ?? row.rooms), count(row.message_count ?? row.messages_count ?? row.messages),
-        time(row.created_at ?? row.registered_at), suspended ? until ? 'Till ' + time(until) : 'Tills vidare' : 'Aktiv', toggle];
+        time(row.created_at ?? row.registered_at), row.online ? 'Online' : 'Offline', seen,
+        suspended ? until ? 'Till ' + time(until) : 'Tills vidare' : 'Aktiv', toggle];
     }), 'Inga användare matchar sökningen.'), pagination(state, rows, data));
 }
 function roomsPage(data) {
@@ -532,14 +578,16 @@ function roomsPage(data) {
       const id = row.room_id ?? row.id;
       const archived = row.archived === true || row.is_archived === true || Boolean(row.archived_at);
       const controls = el('div', '', 'gc2-row');
-      const ownerCell = el('span', 'Hämtar ägare…');
-      ownerCells.push({ id, cell: ownerCell });
+      const ownerCell = el('span', row.owner_names?.join(', ') || 'Hämtar ägare…');
+      if (!row.owner_names) ownerCells.push({ id, cell: ownerCell });
+      else if (!row.owner_names.length) ownerCell.textContent = 'Ingen ägare';
       controls.append(action('Medlemmar', async () => {
         const request = ++requestNo;
         const members = await loadMembers(id);
         if (serial !== version || request !== requestNo) return;
         detail.replaceChildren(panel('Medlemmar i ' + row.name, table(['Namn', 'Användar-ID', 'Roll'],
-          members.map(member => [member.display_name, el('code', member.user_id), member.role === 'owner' ? 'Ägare' : member.role]), 'Gruppen har inga registrerade medlemmar.')));
+          members.map(member => [member.display_name, el('code', member.user_id),
+            ({owner:'Ägare',moderator:'Moderator',member:'Medlem'})[member.role] || member.role]), 'Gruppen har inga registrerade medlemmar.')));
       }), action(archived ? 'Återställ' : 'Arkivera', () => {
         requestNo++;
         confirmation(detail, archived ? 'Återställ gruppen' : 'Arkivera gruppen',
@@ -560,15 +608,19 @@ function moderationPage(data) {
   const rows = records(data, 'reports');
   const detail = el('div');
   const filter = select(Object.entries(reportStates));
+  const category = select([['all','Alla kategorier'],...Object.entries(categories)]);
+  category.value = state.category;
   filter.value = state.status;
-  filter.onchange = () => {
+  filter.onchange = category.onchange = () => {
     state.status = filter.value;
+    state.category = category.value;
     state.offset = 0;
     void openPage('moderation');
   };
   const serial = version;
   let requestNo = 0;
-  page.append(field('Rapportstatus', filter), detail, table(['Kategori', 'Grupp', 'Tid', 'Status', 'Granskning'], rows.map(row => [
+  const filters = el('div','','gc21-controls'); filters.append(field('Rapportstatus', filter),field('Kategori',category));
+  page.append(toolbar(state,'Sök rapportens grupp'), filters, detail, table(['Kategori', 'Grupp', 'Tid', 'Status', 'Granskning'], rows.map(row => [
     categories[row.category] ?? row.category,
     row.room_name ?? row.room_id,
     time(row.created_at ?? row.reported_at),
@@ -599,16 +651,48 @@ function moderationPage(data) {
 }
 function auditPage(data) {
   const rows = records(data, 'audit');
-  page.append(table(['Tid', 'Administratör', 'Åtgärd', 'Mål', 'Information'], rows.map(row => [
+  page.append(toolbar(lists.audit, 'Sök åtgärd, administratör eller mål'), table(['Tid', 'Administratör', 'Åtgärd', 'Mål', 'Information'], rows.map(row => [
     time(row.created_at ?? row.at),
     el('code', row.admin_id ?? row.admin_user_id ?? row.actor_id ?? '—'),
     row.action,
     [row.target_type, row.target_id ?? row.target].filter(Boolean).join(' · ') || '—',
-    el('pre', typeof (row.details ?? row.metadata) === 'string' ? (row.details ?? row.metadata)
-      : JSON.stringify(row.details ?? row.metadata ?? {}, null, 2))
+    el('pre', typeof (row.details ?? row.detail ?? row.metadata) === 'string' ? (row.details ?? row.detail ?? row.metadata)
+      : JSON.stringify(row.details ?? row.detail ?? row.metadata ?? {}, null, 2))
   ]), 'Aktivitetsloggen är tom.'), pagination(lists.audit, rows, data));
 }
-function settingsPage() {
+function operationsPanel(data) {
+  const admins = panel('Administratörer', ...(data?.administrators || []).map(admin => el('p',
+    (admin.label || 'Verifierad administratör') + (admin.current ? ' (du)' : '') + (admin.mfa ? ' · MFA' : ' · MFA saknas'))),
+    el('p', 'Roller tilldelas av en behörig operatör i Supabase. Alla adminåtgärder kontrolleras på servern.', 'hint'));
+  const plans = panel('Schemaläggning');
+  const confirms = el('div');
+  for (const [kind,label] of [['announcement','Globalt meddelande'],['maintenance','Planerat underhåll']]) {
+    const dataTime = value => {
+      const date = new Date(value);
+      return value && Number.isFinite(date.getTime()) ? new Date(date - date.getTimezoneOffset()*60000).toISOString().slice(0,16) : '';
+    };
+    const schedule = data?.schedule || {};
+    const text = input('text', schedule[kind] || ''); text.maxLength = 300;
+    const start = input('datetime-local',dataTime(schedule[kind+'_from']));
+    const end = input('datetime-local',dataTime(schedule[kind+'_until']));
+    const controls = el('div','','gc21-controls');
+    const save = clear => {
+      if (!clear && (!start.value || !end.value || start.value >= end.value || !text.value.trim())) throw new Error('Ange ett meddelande och en giltig period.');
+      confirmation(confirms, clear ? 'Avbryt schemat' : 'Spara schema', label + ' · lokal tid för datumfälten', async () => {
+        await rpc('schedule',{p_kind:kind,p_text:clear?'':text.value.trim(),p_from:clear?null:new Date(start.value).toISOString(),p_until:clear?null:new Date(end.value).toISOString()});
+        overviewCache = null;
+        document.dispatchEvent(new Event('gc2-control-changed'));
+        if (currentPage === 'settings') await openPage('settings');
+        feedback('Schemat är uppdaterat.');
+      });
+    };
+    controls.append(field('Meddelande',text),field('Börjar',start),field('Slutar',end));
+    plans.append(panel(label,controls,action('Spara schema',()=>save(false)),action('Avbryt schema',()=>save(true))));
+  }
+  plans.append(confirms);
+  return [admins,plans];
+}
+function settingsPage(operations) {
   const detail = el('div');
   const factorDetail = el('div');
   const serial = version;
@@ -650,17 +734,49 @@ function settingsPage() {
           ['profiles', 'Användare'], ['rooms', 'Grupper'], ['memberships', 'Medlemskap'],
           ['messages', 'Meddelanden'], ['storage_objects', 'Bilder'], ['reports', 'Rapporter']
         ]));
-      }), detail));
+      }), detail), ...operationsPanel(operations));
 }
 const renderers = {
   overview: overviewPage, users: usersPage, rooms: roomsPage, moderation: moderationPage, audit: auditPage, settings: settingsPage,
   stats(data) {
-    page.append(metrics(data, entries), panel('Meddelanden de senaste sju dagarna', chart(data.daily_messages)));
+    page.append(metrics({ ...data, paused: data.control?.locked ? 'Pausad' : 'Igång' }, entries), activityPanel());
   },
   supabase(data) {
-    page.append(panel('Anslutet projekt', el('p', deployment.projectLabel),
-      el('p', 'Översiktsdata hämtad från gc2_admin_overview.')),
-      panel('Registrerade bildobjekt', el('p', count(data.images) + ' bilder · ' + bytes(data.image_bytes)),
-        el('p', 'Storleken avser registrerade bildobjekt. Projektets totala användning och kvoter visas i Supabase Dashboard.')));
+    const status = el('p', lastOverviewProbe ? `Senaste lyckade anrop: ${lastOverviewProbe.ms} ms · ${time(lastOverviewProbe.at)}` : 'Ingen mätning ännu.');
+    const measure = action('Mät anslutningen', async () => {
+      status.textContent = 'Mäter anslutningen…';
+      overviewCache = null;
+      try { await loadOverview(); status.textContent = `Anslutningen svarade på ${lastOverviewProbe.ms} ms · ${time(lastOverviewProbe.at)}`; }
+      catch (error) { status.textContent = 'Anslutningsprovet misslyckades: ' + error.message; }
+    });
+    const meter = el('progress', '', 'gc21-quota');
+    meter.setAttribute('aria-label', 'Organisationens lagringsutnyttjande');
+    meter.hidden = true;
+    const quota = el('p', 'Återstående lagring och procent: okända. Gruppchats bildstorlek täcker bara den här appen.');
+    const used = input('number'); used.min = '0'; used.step='1';
+    const limit = input('number'); limit.min = '1'; limit.step='1';
+    const verify = el('div', '', 'gc21-controls');
+    const confirmationHost = el('div');
+    verify.append(field('Organisationens använda byte',used),field('Organisationens kvot i byte',limit),action('Spara värden från Dashboard',async () => {
+      if (!used.value || !limit.value || !used.checkValidity() || !limit.checkValidity() ||
+          !Number.isSafeInteger(Number(used.value)) || !Number.isSafeInteger(Number(limit.value))) throw new Error('Ange de två värdena i hela byte.');
+      const values = {p_used:Number(used.value),p_limit:Number(limit.value)};
+      confirmation(confirmationHost,'Spara organisationens kvot',`${bytes(values.p_used)} använt av ${bytes(values.p_limit)} i Dashboard.`,async () => {
+        await rpc('storage_quota',values);
+        if (currentPage === 'supabase') await openPage('supabase');
+      });
+    }));
+    const storage = panel('Bildlagring', el('p', 'Använd av Gruppchat: ' + bytes(data.image_bytes)),
+      el('p', 'Antal bilder: ' + count(data.images)),
+      el('p', 'Genomsnittlig bildstorlek: ' + (data.images ? bytes(Number(data.image_bytes) / Number(data.images)) : '—')),
+      el('p', 'Verifierad plan: Supabase Free · 1 GB inkluderad fillagring för organisationen.'), quota, meter,
+      el('p', 'Historisk lagringsanvändning saknas för den här perioden.', 'hint'),verify,confirmationHost);
+    if (Number.isFinite(data.organisation_storage_used) && data.organisation_storage_used >= 0 && data.organisation_storage_limit > 0) {
+      meter.hidden = false;
+      meter.max = data.organisation_storage_limit;
+      meter.value = data.organisation_storage_used;
+      quota.textContent = `${bytes(meter.max)} total kvot · ${bytes(data.organisation_storage_used)} använt · ${bytes(Math.max(0, meter.max - data.organisation_storage_used))} återstår · ${numbers.format(data.organisation_storage_used / meter.max * 100)} % · Avläst i Dashboard ${time(data.storage_checked_at)}`;
+    }
+    page.append(panel('Anslutning', el('p', deployment.projectLabel), status, measure), storage);
   }
 };

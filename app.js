@@ -1,6 +1,7 @@
 import { deployment, sandbox } from './config.js';
 import { captchaToken } from './turnstile.js';
 import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js';
+import { activityChart } from './charts.js';
 
 const $ = id => document.getElementById(id);
 const db = await connect(sandbox).catch(error => {
@@ -15,6 +16,7 @@ const roomWatches = new Map();
 const unread = new Map();
 const notified = new Set();
 const imageUrls = new Set();
+const roomStats = new Map();
 let uid = null;
 let profile = null;
 let rooms = [];
@@ -57,7 +59,9 @@ function report(error, kind = 'action') {
   const target = room ? $('chat-status') : $('error');
   const code = error?.code || String(error?.status || '');
   const detail = error?.message || String(error);
-  if (['PT429', '429', 'over_request_rate_limit'].includes(code) || /för många|too many|rate limit/i.test(detail)) {
+  if (code === 'PT429' && detail.startsWith('Långsamt läge')) {
+    target.textContent = detail;
+  } else if (['PT429', '429', 'over_request_rate_limit'].includes(code) || /för många|too many|rate limit/i.test(detail)) {
     target.textContent = 'För många försök. Vänta en stund och försök sedan igen.';
   } else if (['captcha_failed', 'captcha_verification_failed'].includes(code)) {
     target.textContent = 'Registreringskontrollen misslyckades. Ladda om sidan och försök igen.';
@@ -163,6 +167,7 @@ function useSession(session) {
 }
 
 async function initializeSession(session) {
+  roomStats.clear();
   const id = session?.user?.id ?? null;
   if (id === uid && (id === null || profileReady)) return;
   const epoch = ++authEpoch;
@@ -260,13 +265,17 @@ function drawRooms() {
   tabs.replaceChildren();
   if (rooms.length) saved.append(node('div', 'hint', 'Dina sparade grupper'));
   for (const item of rooms) {
-    const label = item.name + (unread.get(item.id) ? ' (' + Math.min(unread.get(item.id), 99) + ')' : '');
+    const unreadCount = unread.get(item.id) || 0;
+    const label = item.name + (unreadCount ? ' · ' + (unreadCount > 99 ? '99+' : unreadCount) + ' olästa' : '');
     const row = node('div', 'saved-chat');
     const open = button(label, () => openRoom(item.id));
     open.style.flex = '1';
     row.append(open, button('×', () => leave(item.id), 'remove'));
     saved.append(row);
-    tabs.append(button(label, () => openRoom(item.id), 'room-tab' + (room?.id === item.id ? ' active' : '')));
+    const tab = button(label, () => openRoom(item.id), 'room-tab' + (room?.id === item.id ? ' active' : ''));
+    open.dataset.unread = tab.dataset.unread = String(unreadCount > 0);
+    if (room?.id === item.id) tab.setAttribute('aria-current', 'true');
+    tabs.append(tab);
   }
 }
 function remember(id) {
@@ -361,10 +370,13 @@ function applyRoomState(state) {
   document.documentElement.style.setProperty('--group-accent', accent);
   document.documentElement.style.setProperty('--primary', accent);
   $('info-name').textContent = room.name;
+  $('info-owner').textContent = (room.icon || '💬') + ' · Ägare: ' + (members.filter(m => m.role === 'owner').map(m => m.display_name).join(', ') || 'Saknas');
   $('info-description').textContent = room.description || 'Ingen beskrivning.';
   $('info-code').textContent = room.code || '—';
   $('group-owner-customize').hidden = !owner();
-  $('group-owner-tools').hidden = !owner();
+  $('group-owner-tools').hidden = !canModerate();
+  $('room-appearance-readonly').hidden = owner();
+  $('info-copy').disabled = !room.code;
   $('share-group').hidden = $('copy').hidden = !room.code;
   paintMembers();
   applyControl(control);
@@ -393,7 +405,16 @@ async function openRoom(id) {
   rejectOffline();
   if (room?.id === id && view?.channel === 'chat' && !view.loadFailed) return;
   const version = ++opening;
-  const state = await readRoom(id);
+  $('chat-status').textContent = 'Öppnar gruppen…';
+  $('chat-status').hidden = false;
+  if (!room) {
+    $('error').textContent = 'Öppnar gruppen…';
+    $('error').hidden = false;
+  }
+  const initialPage = page({ room: id, channel: 'chat' }).then(rows => ({ rows }), error => ({ error }));
+  let state;
+  try { state = await readRoom(id); }
+  catch (error) { if (version === opening) throw error; return; }
   if (version !== opening) return;
   if (!state) {
     resetRoom();
@@ -409,12 +430,13 @@ async function openRoom(id) {
   drawRooms();
   $('join-screen').classList.remove('active');
   $('chat-screen').classList.add('active');
+  sendPresence();
   presence = db.watchPresence(id, uid, ids => {
     if (opening !== version) return;
     online = new Set(ids);
     paintMembers();
   });
-  await openView('chat');
+  await openView('chat', initialPage);
 }
 async function leave(id) {
   if (!confirm('Lämna gruppen?')) return;
@@ -437,8 +459,7 @@ async function enter(create) {
     const item = create
       ? await rpc('create', { p_id: crypto.randomUUID(), p_name: $('room-name').value.trim() || 'Ny grupp' })
       : await rpc('join', { p_code: code });
-    await loadRooms();
-    await openRoom(item.id);
+    await Promise.all([loadRooms(), openRoom(item.id)]);
   } finally { roomAction = false; }
 }
 
@@ -478,7 +499,7 @@ async function page(v, before = null) {
     p_cursor_at: before?.created_at ?? null, p_cursor_id: before?.id ?? null
   });
 }
-async function openView(channel) {
+async function openView(channel, initialPage) {
   const v = { room: room.id, channel, rows: new Map(), nodes: new Map(), refs: new Map(), buffer: new Map(), oldest: null, newest: null, hasOlder: false, loadingInitial: true };
   view = v;
   pendingSend = null;
@@ -503,7 +524,9 @@ async function openView(channel) {
   $('pinned-bar').hidden = true;
   applyControl(control);
   try {
-    const rows = await page(v);
+    const result = initialPage ? await initialPage : { rows: await page(v) };
+    if (result.error) throw result.error;
+    const rows = result.rows;
     if (view !== v) return;
     v.oldest = cursor(rows.at(-1));
     v.newest = cursor(rows[0]);
@@ -515,7 +538,8 @@ async function openView(channel) {
     bottom();
     refreshPinned().catch(report);
     fillReplies(v).catch(report);
-    if (v.needsSync) void syncView();
+    // When the page starts before room state, also fetch any messages received in that interval.
+    if (initialPage || v.needsSync) void syncView(Boolean(initialPage) && !v.needsSync);
   } catch (error) {
     if (view !== v) return;
     v.loadingInitial = false;
@@ -549,7 +573,7 @@ async function loadOlder() {
     }
   }
 }
-async function syncView() {
+async function syncView(initialCatchUp = false) {
   const v = view;
   if (!v || v.syncing) return;
   if (v.loadingOlder) { v.needsSync = true; return; }
@@ -559,8 +583,9 @@ async function syncView() {
   v.needsSync = false;
   const saved = nearBottom() ? null : anchor();
   try {
-    await refreshAccess();
-    await refreshRoom();
+    if (!initialCatchUp) {
+      await Promise.all([refreshAccess(), refreshRoom()]);
+    }
     if (view !== v) return;
     const boundary = v.oldest;
     let rows = await page(v);
@@ -578,7 +603,7 @@ async function syncView() {
       v.hasOlder = true;
       older.hidden = false;
     }
-    const ids = [...new Set([...v.rows.keys(), ...v.refs.keys()])];
+    const ids = initialCatchUp ? [] : [...new Set([...v.rows.keys(), ...v.refs.keys()])];
     for (let i = 0; i < ids.length && view === v; i += PAGE_SIZE) {
       const batch = ids.slice(i, i + PAGE_SIZE);
       const refreshed = await rpc('message_refs', { p_room: v.room, p_ids: batch });
@@ -596,7 +621,7 @@ async function syncView() {
     await fillReplies(v);
     if (view === v) {
       clearConnectionStatus();
-      await refreshPinned();
+      if (!initialCatchUp) await refreshPinned();
     }
   } catch (error) {
     if (view === v) report(error);
@@ -808,6 +833,8 @@ const imagesObserver = new IntersectionObserver(entries => {
 }, { root: box, rootMargin: '250px' });
 
 function owner() { return room?.my_role === 'owner'; }
+function canModerate() { return owner() || room?.my_role === 'moderator'; }
+const roleLabels = { owner: 'Ägare', moderator: 'Moderator', member: 'Medlem' };
 function paintMembers() {
   const present = members.filter(m => online.has(m.user_id) && m.moderation?.action !== 'kick');
   const absent = members.filter(m => !online.has(m.user_id) && m.moderation?.action !== 'kick');
@@ -821,21 +848,36 @@ function paintMembers() {
   const active = members.filter(m => m.moderation?.action !== 'kick');
   $('member-count-button').textContent = active.length + ' medlemmar · Visa alla';
   $('members-list').replaceChildren(...active.map(m => node('div', 'members-row', m.display_name + (m.role === 'owner' ? ' 👑 Gruppägare' : ''))));
+  if (!$('group-info').hidden && !$('room-members').hidden) paintMemberTab();
+}
+function paintMemberTab() {
+  const search = $('room-member-search').value.trim().toLocaleLowerCase('sv-SE');
+  const role = $('room-member-role').value;
+  const visible = members.filter(m => (!role || m.role === role) && m.display_name.toLocaleLowerCase('sv-SE').includes(search));
+  const results = $('room-member-results');
+  results.replaceChildren(...visible.map(m => {
+    const row = node('div', 'gc21-member-row');
+    row.append(node('span', '', m.display_name + (m.user_id === uid ? ' (du)' : '')),
+      node('span', 'gc21-badge', (roleLabels[m.role] || m.role) + (online.has(m.user_id) ? ' · Online' : '')));
+    return row;
+  }));
+  if (!visible.length) results.append(node('p', 'hint', 'Inga medlemmar matchar.'));
   const tools = $('group-owner-members');
   tools.replaceChildren();
-  if (!owner() || $('group-info').hidden) return;
-  for (const m of members) {
+  if (!canModerate()) return;
+  for (const m of visible) {
     if (m.user_id === uid) continue;
     const rule = m.moderation;
     const timed = rule?.action === 'timeout' && Date.parse(rule.until_at) > Date.now();
     const kicked = rule?.action === 'kick';
     const row = node('div', 'moderation-row');
     row.append(node('span', '', m.display_name + (kicked ? ' · Borttagen' : timed ? ' · Timeout' : m.role === 'owner' ? ' · Ägare' : '')));
-    if (m.role !== 'owner') {
+    if (m.role !== 'owner' && (owner() || m.role === 'member')) {
       const actions = node('span', 'admin-actions');
       if (timed || kicked) actions.append(button('↩ Återställ', () => moderate(m, 'restore')));
       if (!kicked) {
-        actions.append(button('👑 Gör till ägare', () => { if (confirm('Göra ' + m.display_name + ' till ägare?')) return moderate(m, 'owner'); }));
+        if (owner() && !timed) actions.append(button(m.role === 'moderator' ? 'Ta bort moderatorroll' : 'Utse till moderator', () =>
+          moderate(m, m.role === 'moderator' ? 'member' : 'moderator')));
         actions.append(button('⏱ Timeout', () => {
           const minutes = Number(prompt('Timeout i minuter (1–1440):', '5'));
           if (Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440) return moderate(m, 'timeout', minutes);
@@ -851,18 +893,95 @@ async function moderate(member, action, minutes = null) {
   await rpc('moderate', { p_room: room.id, p_user: member.user_id, p_action: action, p_minutes: minutes });
   await refreshRoom();
 }
+let roomTabSerial = 0;
+async function selectRoomTab(id, focus = false) {
+  const serial = ++roomTabSerial;
+  for (const tab of $('room-info-tabs').querySelectorAll('[role=tab]')) {
+    const selected = tab.getAttribute('aria-controls') === id;
+    $(tab.getAttribute('aria-controls')).hidden = !selected;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected && focus) tab.focus();
+  }
+  if (id === 'room-members') paintMemberTab();
+  if (id === 'room-settings') paintRoomSettings();
+  if (id !== 'room-stats' || !room) return;
+  const roomId = room.id;
+  const target = $('room-stat-chart');
+  target.textContent = 'Hämtar gruppaktivitet…';
+  try {
+    const data = await rpc('room_activity', { p_room: roomId, p_days: Number($('room-stat-period').value) });
+    if (serial !== roomTabSerial || room?.id !== roomId) return;
+    target.replaceChildren(activityChart(data, 'Meddelanden'), activityChart(data, 'Deltagare', 'writers'));
+  } catch (error) {
+    if (serial === roomTabSerial && room?.id === roomId) target.textContent = error.message || 'Gruppaktivitet kunde inte hämtas.';
+  }
+}
+function paintRoomSettings() {
+  const host = $('room-settings-content');
+  host.replaceChildren();
+  if (!room) return;
+  const id = room.id;
+  const update = async (action, value = null) => {
+    await rpc('room_settings', { p_room: id, p_action: action, p_value: value });
+    if (room?.id !== id) return;
+    if (action === 'archive') { resetRoom(); await loadRooms(); return; }
+    await Promise.all([refreshRoom(), loadRooms()]);
+    if (room?.id === id && !$('room-settings').hidden) paintRoomSettings();
+  };
+  if (!owner()) {
+    host.append(node('p', '', room.rules || 'Gruppen har inga skrivna regler.'), node('p', 'hint',
+      room.slow_seconds ? 'Långsamt läge: ' + room.slow_seconds + ' sekunder.' : 'Långsamt läge är av.'));
+    return;
+  }
+  const rules = node('textarea'); rules.maxLength = 1000; rules.value = room.rules || '';
+  const slow = node('input'); slow.type = 'number'; slow.min = '0'; slow.max = '300'; slow.value = room.slow_seconds || '0';
+  const label = (title, input) => { const out = node('label', '', title); out.append(input); return out; };
+  const owners = node('select');
+  for (const m of members.filter(m => m.user_id !== uid && !m.moderation)) {
+    const option = node('option', '', m.display_name); option.value = m.user_id; owners.append(option);
+  }
+  host.className = 'gc21-controls gc21-settings';
+  host.append(label('Gruppregler', rules), button('Spara gruppregler', () => update('rules', rules.value)),
+    label('Långsamt läge i sekunder (0–300)', slow), button('Spara intervall', () => {
+      if (!slow.checkValidity() || slow.value === '') throw new Error('Ange ett heltal mellan 0 och 300.');
+      return update('slow', Number(slow.value));
+    }), button(room.join_locked ? 'Tillåt nya medlemmar' : 'Lås för nya medlemmar', () => update('lock', !room.join_locked)),
+    button('Byt rumskod', () => { if (confirm('Byta rumskod? Den tidigare koden slutar gälla.')) return update('rotate'); }),
+    label('Ny gruppägare', owners), button('Överlåt gruppägarskap', () => {
+      if (owners.value && confirm('Överlåta gruppägarskapet till den valda medlemmen?')) return update('transfer', owners.value);
+    }), button('Arkivera gruppen', () => {
+      if (confirm('Arkivera gruppen? Innehållet bevaras och administratören kan återställa gruppen.')) return update('archive');
+    }, 'btn danger'));
+}
 async function roomInfo() {
   if (!room) return;
   $('group-info').hidden = false;
+  void selectRoomTab('room-overview', true);
   paintMembers();
   const id = room.id;
-  $('stat-messages').textContent = $('stat-images').textContent = $('stat-writers').textContent = '…';
+  const epoch = authEpoch;
+  const cached = roomStats.get(id);
+  const showStats = stats => {
+    $('stat-messages').textContent = stats?.messages ?? '…';
+    $('stat-images').textContent = stats?.images ?? '…';
+    $('stat-writers').textContent = stats?.writers ?? '…';
+  };
+  showStats(cached?.data);
   $('stat-created').textContent = new Date(room.created_at).toLocaleDateString('sv-SE');
-  const stats = await rpc('stats', { p_room: id });
-  if (room?.id !== id) return;
-  $('stat-messages').textContent = stats.messages;
-  $('stat-images').textContent = stats.images;
-  $('stat-writers').textContent = stats.writers;
+  if (cached?.expires > Date.now()) return;
+  const pending = cached?.pending || rpc('stats', { p_room: id });
+  roomStats.set(id, { ...cached, pending });
+  try {
+    const stats = await pending;
+    if (epoch !== authEpoch) return;
+    roomStats.set(id, { data: stats, expires: Date.now() + 15000 });
+    if (room?.id === id && !$('group-info').hidden) showStats(stats);
+  } catch (error) {
+    if (epoch !== authEpoch) return;
+    roomStats.delete(id);
+    if (room?.id === id && !$('group-info').hidden) throw error;
+  }
 }
 async function customize() {
   if (!owner()) return;
@@ -932,6 +1051,8 @@ async function send(file = null) {
   }
   rejectOffline();
   sending = true;
+  $('form').setAttribute('aria-busy', 'true');
+  $('send-state').textContent = file ? 'Laddar upp bild…' : 'Skickar…';
   try {
     const previous = pendingSend;
     const replyId = file ? null : reply?.id ?? null;
@@ -971,7 +1092,11 @@ async function send(file = null) {
     if (!file && input.value.trim() === text) input.value = '';
     if (reply?.id === replyId) cancelReply();
     clearStatus();
-  } finally { sending = false; }
+  } finally {
+    sending = false;
+    $('form').removeAttribute('aria-busy');
+    $('send-state').textContent = '';
+  }
 }
 
 function handle(id, event, fn) {
@@ -1024,7 +1149,27 @@ handle('change-name-btn', 'click', async () => {
   await refreshRoom();
 });
 handle('group-info-btn', 'click', roomInfo);
-handle('member-count-button', 'click', () => { $('members-modal').hidden = false; paintMembers(); });
+handle('member-count-button', 'click', () => selectRoomTab('room-members', true));
+handle('info-copy', 'click', async () => { if (room?.code) await navigator.clipboard.writeText(room.code); });
+handle('room-member-search', 'input', paintMemberTab);
+handle('room-member-role', 'change', paintMemberTab);
+handle('room-stat-period', 'change', () => selectRoomTab('room-stats'));
+const roomTabs = [...$('room-info-tabs').querySelectorAll('[role=tab]')];
+for (const tab of roomTabs) tab.addEventListener('click', () => void selectRoomTab(tab.getAttribute('aria-controls')));
+$('room-info-tabs').addEventListener('keydown', event => {
+  const index = roomTabs.indexOf(event.target);
+  if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? roomTabs.length - 1
+    : (index + (event.key === 'ArrowRight' ? 1 : -1) + roomTabs.length) % roomTabs.length;
+  void selectRoomTab(roomTabs[next].getAttribute('aria-controls'), true);
+});
+$('group-info').addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    $('group-info').hidden = true;
+    $('group-info-btn').focus();
+  }
+});
 handle('customize-group-btn', 'click', () => {
   if (!owner()) return;
   $('customize-name').value = room.name;
@@ -1126,14 +1271,20 @@ setInterval(async () => {
   if (document.hidden || !navigator.onLine || refreshingState) return;
   refreshingState = true;
   try {
-    if (uid) await refreshAccess();
-    if (room) await refreshRoom();
-    if (!stopControl || !controlSubscribed) await loadControl();
+    const transition = Date.parse(control.next_transition);
+    await Promise.all([uid && refreshAccess(), room && refreshRoom(),
+      (!stopControl || !controlSubscribed || transition <= Date.now()) && loadControl()]);
   } catch (error) { report(error); }
   finally { refreshingState = false; }
 }, 20000);
 
 $('dev-mode').textContent = deployment.statusLabel;
+function sendPresence() {
+  if (!uid || !profile || document.hidden || !navigator.onLine || access.suspended) return;
+  void rpc('presence_touch').catch(error => console.warn('Närvarostatus kunde inte uppdateras:', error.code || error.name));
+}
+setInterval(sendPresence, 60000);
+document.addEventListener('visibilitychange', sendPresence);
 db.authChanged((event, session) => {
   if (event === 'SIGNED_OUT' && uid) {
     useSession(null).catch(report);

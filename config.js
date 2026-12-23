@@ -1,2 +1,2 @@
 export const sandbox = {"url": "https://ysivqzszysaeeligahep.supabase.co", "publishableKey": "sb_publishable_HFk6RNYXLwF7LfZwxnso4w_4gFt_3oQ", "turnstileSiteKey": "0x4AAAAAAG8RHVoj07TxbFkg"};
-export const deployment = {"allowedUrl": "https://ysivqzszysaeeligahep.supabase.co", "requireCaptcha": true, "statusLabel": "", "projectLabel": "Gruppchat", "adminLoginHelp": "Använd ditt verifierade administratörskonto. Chattens anonyma session används separat."};
+export const deployment = {"allowedUrl": "https://ysivqzszysaeeligahep.supabase.co", "requireCaptcha": true, "statusLabel": "", "projectLabel": "Gruppchat", "adminLoginHelp": "Använd ditt verifierade administratörskonto."};

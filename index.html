@@ -138,13 +138,15 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 @media(max-width:430px){#admin-modal .admin-dashboard-stats{gap:7px}#admin-modal .admin-dashboard-stats .admin-stat{padding:11px;min-height:78px}#admin-modal .admin-dashboard-stats .admin-stat>b{font-size:22px}#admin-modal .admin-nav-item{padding:8px 9px}}
 
 </style>
-</head>
 <link rel="stylesheet" href="./admin.css">
+<link rel="stylesheet" href="./ui21.css">
+<link rel="icon" type="image/png" href="./gruppchat-logo.png">
 </head>
 <body>
 <section id="join-screen" class="screen active">
 <div class="card">
-<div class="logo"><div class="logo-icon">💬</div><h1>Gruppchat</h1><div class="sub">Chatta med vänner via en kod</div><div class="app-version">Version: 2.0</div></div>
+<header class="logo"><img class="brand-logo brand-logo-home" src="./gruppchat-logo.png" alt="" width="88" height="88"><h1>Gruppchat</h1><div class="sub">Gå med i ett rum med en kod eller skapa ett eget.</div><div class="app-version">Version: 2.1</div></header>
+<div class="join-content">
 <div class="group"><label>Ditt namn</label><input id="username" maxlength="20" placeholder="Välj ditt namn..." autocomplete="off"><div id="name-lock-hint" class="hint" style="margin-top:6px">Namnet visas i chatten och kan ändras senare i inställningarna.</div></div>
 <div class="tabs"><button class="tab active" data-tab="join">Gå med</button><button class="tab" data-tab="create">Skapa rum</button></div>
 <div id="join-tab" class="tab-content active">
@@ -156,18 +158,18 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 <button id="create-btn" class="btn full">Skapa nytt rum</button>
 </div>
 <div id="captcha"></div><button id="admin-start-btn" class="btn secondary" type="button">🛡️ Admin</button><div id="dev-mode" class="hint" role="status"></div><div id="saved-chats" class="saved-chats"></div><div id="error" class="error" hidden></div>
-<div class="info">💡 Chatten sparas online. Ingen deltagares dator behöver vara värd.</div>
+</div>
 </div>
 </section>
 
 <section id="chat-screen" class="screen">
 <header class="header">
-<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.0</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><span id="count" class="online-count">0 online</span></div></div></div>
+<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.1</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><span id="count" class="online-count">0 online</span></div></div></div>
 <div id="global-announcement" class="global-announcement" role="status" aria-live="polite"><span class="announcement-label">📢 Meddelande</span><span id="global-announcement-text" class="announcement-text"></span><button id="announcement-expand" type="button" title="Visa hela meddelandet" aria-label="Visa hela meddelandet">↕</button></div><div class="header-right"><button id="group-info-btn" class="icon" title="Gruppinfo">ⓘ</button><button id="settings-btn" class="icon" title="Inställningar">⚙️</button><button id="share-group" class="btn secondary" title="Dela gruppen">🔗 Dela</button><button id="copy" class="btn secondary code-button" title="Håll musen över för att visa koden">Kod <b id="code" class="code-text">••••••</b></button><button id="fullscreen" class="icon" title="Fullskärm">⛶</button></div>
 </header>
-<nav id="room-tabs"></nav><div class="chat-actions"><button id="all-chats" class="btn secondary" type="button">← Alla chattar</button><button id="leave-group" class="btn danger" type="button">Lämna grupp</button></div>
+<section class="room-rail" aria-label="Sparade grupper"><div class="rail-title">Dina grupper</div><nav id="room-tabs" aria-label="Grupper"></nav><div class="chat-actions"><button id="all-chats" class="btn secondary" type="button">Alla chattar</button><button id="leave-group" class="btn danger" type="button">Lämna grupp</button></div></section>
 <div class="layout">
-<aside class="sidebar"><div class="sidebar-switch"><button id="view-chat-btn" class="active" type="button">💬 Chatt</button><button id="view-schedule-btn" type="button">🗓️ Schema</button></div><div id="sidebar-mode-note" class="sidebar-mode-note">Online</div><div id="users"></div><details id="offline-members-tab" class="offline-members-tab"><summary>⚪ Offline <span id="offline-count">0</span></summary><div id="sidebar-offline-users" class="sidebar-offline-users"><div class="offline-empty">Laddar medlemmar…</div></div></details></aside>
+<aside class="sidebar" aria-label="Gruppmedlemmar"><div class="sidebar-switch"><button id="view-chat-btn" class="active" type="button">Chatt</button><button id="view-schedule-btn" type="button">Schema</button></div><div id="sidebar-mode-note" class="sidebar-mode-note">Online</div><div id="users"></div><details id="offline-members-tab" class="offline-members-tab"><summary>Offline <span id="offline-count">0</span></summary><div id="sidebar-offline-users" class="sidebar-offline-users"><div class="offline-empty">Laddar medlemmar…</div></div></details></aside>
 <main class="main"><div id="pinned-bar" class="pinned-bar" hidden></div><div id="messages" class="messages" style="overflow-anchor:none"><button id="older" type="button" class="btn secondary" hidden>Ladda äldre</button></div><button id="new-messages-btn" class="new-messages-btn" type="button" hidden>↓ <span id="new-messages-count">1</span> nytt meddelande</button>
 <div class="tools"><span id="schedule-only-hint" class="schedule-only-hint" hidden>🗓️ Schemat är bildbaserat – bara bilder kan skickas här.</span><button type="button" id="emoji-btn" class="tool" title="Emojis">😊</button><button type="button" id="attach2" class="tool" title="Skicka bild">🖼️</button><div id="emoji-panel" class="emoji-panel" hidden>
   <div class="emoji-head"><b>Emojis</b><button type="button" id="emoji-close" title="Stäng">✕</button></div>
@@ -180,6 +182,7 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
   <div class="settings-card">
     <div class="settings-head"><h3>⚙️ Inställningar</h3><button id="settings-close" class="settings-close" type="button">✕</button></div>
     <div class="setting"><div class="setting-title">Ditt namn</div><div id="settings-name" class="setting-desc">-</div><div class="settings-actions"><button id="change-name-btn" class="btn secondary" type="button">Byt namn</button></div></div>
+  <div class="setting"><div class="setting-title">Närvaro</div><div class="setting-desc">I gruppen visas vilka som är online. En administratör kan se ungefär när appen senast var öppen i en aktiv flik.</div></div>
     <div class="setting"><div class="setting-row"><div><div class="setting-title">Notiser</div><div id="notify-status" class="setting-desc">Av</div></div><label class="switch"><input id="notify-toggle" type="checkbox"><span class="slider"></span></label></div></div>
     <div class="setting"><div class="setting-title">Notiser för</div><div class="setting-desc">Du får en riktig webbläsarnotis när någon skriver i en annan sparad grupp medan Gruppchat inte är aktivt.</div></div>
     <div class="setting"><div class="setting-title">Ny-meddelande-markeringar</div><div class="setting-desc">En liten siffra visas på grupper där du har nya meddelanden.</div></div>
@@ -191,7 +194,7 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 <div id="admin-modal" class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-title" hidden>
   <div class="admin-card admin-shell">
     <header class="admin-head admin-main-head">
-      <h3 id="admin-title">Gruppchat Admin 2.0</h3>
+      <h3 id="admin-title"><img class="brand-logo brand-logo-small" src="./gruppchat-logo.png" alt="" width="42" height="42"> Gruppchat Admin</h3>
       <div class="admin-header-actions"><button id="admin-signout" class="btn secondary" type="button" hidden>Logga ut</button><button id="admin-close" class="settings-close" type="button" aria-label="Stäng adminpanelen">✕</button></div>
     </header>
     <div id="admin-auth" class="admin-content"></div>
@@ -211,18 +214,28 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 
 <div id="lock-screen" class="lock-screen" hidden><div class="lock-card"><div style="font-size:42px">⛔</div><h2>Gruppchat är pausad</h2><p id="lock-message">En administratör har tillfälligt stoppat chatten. Du kan inte använda chatten just nu.</p><div class="admin-actions" style="justify-content:center"><button id="lock-admin-btn" class="btn secondary" type="button">🛡️ Admin</button></div><div class="admin-small">Vänta tills administratören slår på chatten igen.</div></div></div>
 
-<div id="group-info" class="group-info" hidden>
+<div id="group-info" class="group-info" role="dialog" aria-labelledby="group-info-title" hidden>
   <div class="group-info-card">
-    <div class="group-info-head"><h3>Gruppinfo</h3><button id="group-info-close" class="group-info-close" type="button">✕</button></div>
-    <div class="info-row"><div class="info-label">Gruppens namn</div><div id="info-name" class="info-value">-</div></div>
-    <div class="info-row"><div class="info-label">Rumskod</div><div id="info-code" class="info-value">-</div></div>
+    <div class="group-info-head"><h3 id="group-info-title">Gruppinfo</h3><button id="group-info-close" class="group-info-close" type="button" aria-label="Stäng gruppinfo">✕</button></div>
+    <div id="room-info-tabs" class="gc21-tabs" role="tablist" aria-label="Gruppinfo">
+      <button type="button" role="tab" aria-controls="room-overview">Översikt</button><button type="button" role="tab" aria-controls="room-members">Medlemmar</button><button type="button" role="tab" aria-controls="room-stats">Statistik</button><button type="button" role="tab" aria-controls="room-appearance">Anpassning</button><button type="button" role="tab" aria-controls="room-settings">Inställningar</button>
+    </div>
+    <section id="room-overview" role="tabpanel">
+    <div class="info-row"><div class="info-label">Gruppens namn</div><div id="info-name" class="info-value">-</div><div id="info-owner" class="hint"></div></div>
+    <div class="info-row"><div class="info-label">Rumskod</div><div class="info-value"><code id="info-code">-</code> <button id="info-copy" class="btn secondary" type="button">Kopiera</button></div></div>
     <div class="info-row"><div class="info-label">Online just nu</div><div id="info-online" class="info-value">0</div></div>
     <div class="info-row"><div class="info-label">Medlemmar i gruppen</div><div class="info-value"><button id="member-count-button" class="member-count-button" type="button">0 medlemmar · Visa alla</button></div></div><div class="info-row"><div class="info-label">Medlemmar online</div><div id="info-members" class="info-value">-</div></div>
     <div class="info-row"><div class="info-label">Medlemmar offline</div><div id="info-offline-members" class="info-value offline-list">-</div></div>
     <div class="info-row"><div class="info-label">Om gruppen</div><div id="info-description" class="info-value">Ingen beskrivning.</div></div>
     <div class="info-row"><div class="info-label">📊 Gruppstatistik</div><div class="stats-grid"><div class="stat-card"><div id="stat-messages" class="stat-number">-</div><div class="stat-label">Meddelanden</div></div><div class="stat-card"><div id="stat-images" class="stat-number">-</div><div class="stat-label">Bilder</div></div><div class="stat-card"><div id="stat-writers" class="stat-number">-</div><div class="stat-label">Personer som skrivit</div></div><div class="stat-card"><div id="stat-created" class="stat-number" style="font-size:14px">-</div><div class="stat-label">Skapad</div></div></div></div>
-    <div class="info-row" id="group-owner-customize" hidden><div class="info-label">🎨 Anpassa grupp</div><div class="admin-small" style="margin-bottom:8px">Som gruppägare kan du ändra namn, ikon, färg och beskrivning.</div><button id="customize-group-btn" class="btn secondary" type="button">🎨 Anpassa grupp</button></div>
-    <div class="info-row" id="group-owner-tools" hidden><div class="info-label">Ägarverktyg</div><div class="admin-small" style="margin-bottom:8px">Som gruppägare kan du timeouta, ta bort och återställa personer i den här gruppen.</div><div id="group-owner-members"></div></div>
+    </section>
+    <section id="room-members" role="tabpanel" hidden>
+      <div class="gc21-controls"><label>Sök medlemmar <input id="room-member-search" type="search"></label><label>Roll <select id="room-member-role"><option value="">Alla</option><option value="owner">Ägare</option><option value="moderator">Moderator</option><option value="member">Medlem</option></select></label></div>
+      <div id="room-member-results"></div><div id="group-owner-tools" hidden><div id="group-owner-members"></div></div>
+    </section>
+    <section id="room-stats" role="tabpanel" hidden><div class="gc21-controls"><label>Period <select id="room-stat-period"><option value="7">7 dagar</option><option value="30">30 dagar</option></select></label></div><div id="room-stat-chart" aria-live="polite"></div></section>
+    <section id="room-appearance" role="tabpanel" hidden><div class="info-row" id="group-owner-customize" hidden><button id="customize-group-btn" class="btn secondary" type="button">Anpassa grupp</button></div><p id="room-appearance-readonly" class="hint">Ägaren kan ändra gruppens utseende.</p></section>
+    <section id="room-settings" role="tabpanel" hidden><div id="room-settings-content"></div></section>
   </div>
 </div>
 
@@ -253,6 +266,7 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
   </div>
 </div>
 
+<div id="send-state" class="send-state" role="status" aria-live="polite"></div>
 <script type="module" src="./app.js"></script>
 </body>
 </html>
