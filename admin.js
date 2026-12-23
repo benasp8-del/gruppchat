@@ -1,7 +1,7 @@
 import { connectAdmin } from './admin-backend.js';
 import { deployment, sandbox } from './config.js';
 import { captchaToken } from './turnstile.js';
-import { activityChart } from './charts.js';
+import { activityChart, messageLineChart } from './charts.js?v=2.1.1';
 
 const $ = id => document.getElementById(id);
 const modal = $('admin-modal');
@@ -24,6 +24,8 @@ let adminExpiresAt;
 let adminExpiryTimer;
 let previousFocus;
 let overviewCache;
+const messageStatsCache = new Map();
+let messageStatsPeriod = '7d';
 let lastOverviewProbe;
 const lists = {
   users: { search: '', offset: 0, sort: 'name', status: 'all' },
@@ -141,6 +143,7 @@ function armAdminExpiry(expiresAt) {
 function showAuth() {
   version++;
   activeSession = null;
+  messageStatsCache.clear();
   armAdminExpiry(null);
   page.replaceChildren();
   $('admin-workspace').hidden = true;
@@ -191,7 +194,10 @@ async function authorize() {
   const server = await backend();
   const session = await server.session();
   if (serial !== authVersion || modal.hidden) return;
-  if (activeSession?.user.id !== session?.user.id) overviewCache = null;
+  if (activeSession?.user.id !== session?.user.id) {
+    overviewCache = null;
+    messageStatsCache.clear();
+  }
   if (!session) { authForm(); return; }
   if (session.user.is_anonymous || !session.user.email_confirmed_at) {
     await server.signOut();
@@ -455,6 +461,47 @@ function activityPanel() {
   period.onchange = series.onchange = draw;
   queueMicrotask(draw);
   return panel('Aktivitetsstatistik', controls, today, target);
+}
+function messageStatsPanel() {
+  const period = select([['1d', '1 dag'], ['7d', '7 dagar'], ['30d', '30 dagar'], ['12m', '12 månader']]);
+  period.value = messageStatsPeriod;
+  const controls = el('div', '', 'gc21-controls');
+  controls.append(field('Meddelandeperiod', period));
+  const status = el('p', '', 'hint');
+  status.setAttribute('role', 'status');
+  const target = el('div');
+  let serial = 0;
+  async function draw() {
+    const request = ++serial;
+    const span = messageStatsPeriod = period.value;
+    status.textContent = 'Hämtar meddelandestatistik…';
+    target.replaceChildren();
+    try {
+      let cached = messageStatsCache.get(span);
+      if (!cached || Date.now() >= cached.expiresAt) {
+        cached = { expiresAt: Infinity };
+        cached.promise = rpc('message_stats', { p_period: span }).then(buckets => {
+          cached.expiresAt = Date.now() + 15000;
+          return buckets;
+        }).catch(error => {
+          if (messageStatsCache.get(span) === cached) messageStatsCache.delete(span);
+          throw error;
+        });
+        messageStatsCache.set(span, cached);
+      }
+      const buckets = await cached.promise;
+      if (request !== serial || !target.isConnected) return;
+      status.textContent = '';
+      target.replaceChildren(messageLineChart(buckets, span));
+    } catch (error) {
+      if (request !== serial || !target.isConnected) return;
+      status.textContent = error.message || 'Meddelandestatistiken kunde inte hämtas.';
+      target.replaceChildren(action('Försök igen', draw));
+    }
+  }
+  period.onchange = draw;
+  queueMicrotask(draw);
+  return panel('Skickade meddelanden', controls, status, target);
 }
 async function controlAction(name, args, expected, success) {
   await rpc(name, args);
@@ -739,7 +786,14 @@ function settingsPage(operations) {
 const renderers = {
   overview: overviewPage, users: usersPage, rooms: roomsPage, moderation: moderationPage, audit: auditPage, settings: settingsPage,
   stats(data) {
-    page.append(metrics({ ...data, paused: data.control?.locked ? 'Pausad' : 'Igång' }, entries), activityPanel());
+    const other = el('details');
+    other.append(el('summary', 'Övrig aktivitetsstatistik'));
+    other.addEventListener('toggle', function reveal() {
+      if (!other.open) return;
+      other.append(activityPanel());
+      other.removeEventListener('toggle', reveal);
+    });
+    page.append(metrics({ ...data, paused: data.control?.locked ? 'Pausad' : 'Igång' }, entries), messageStatsPanel(), other);
   },
   supabase(data) {
     const status = el('p', lastOverviewProbe ? `Senaste lyckade anrop: ${lastOverviewProbe.ms} ms · ${time(lastOverviewProbe.at)}` : 'Ingen mätning ännu.');

@@ -138,14 +138,14 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 @media(max-width:430px){#admin-modal .admin-dashboard-stats{gap:7px}#admin-modal .admin-dashboard-stats .admin-stat{padding:11px;min-height:78px}#admin-modal .admin-dashboard-stats .admin-stat>b{font-size:22px}#admin-modal .admin-nav-item{padding:8px 9px}}
 
 </style>
-<link rel="stylesheet" href="./admin.css">
+<link rel="stylesheet" href="./admin.css?v=2.1.1">
 <link rel="stylesheet" href="./ui21.css">
 <link rel="icon" type="image/png" href="./gruppchat-logo.png">
 </head>
 <body>
 <section id="join-screen" class="screen active">
 <div class="card">
-<header class="logo"><img class="brand-logo brand-logo-home" src="./gruppchat-logo.png" alt="" width="88" height="88"><h1>Gruppchat</h1><div class="sub">Gå med i ett rum med en kod eller skapa ett eget.</div><div class="app-version">Version: 2.1</div></header>
+<header class="logo"><img class="brand-logo brand-logo-home" src="./gruppchat-logo.png" alt="" width="88" height="88"><h1>Gruppchat</h1><div class="sub">Gå med i ett rum med en kod eller skapa ett eget.</div><div class="app-version">Version: 2.1.1</div></header>
 <div class="join-content">
 <div class="group"><label>Ditt namn</label><input id="username" maxlength="20" placeholder="Välj ditt namn..." autocomplete="off"><div id="name-lock-hint" class="hint" style="margin-top:6px">Namnet visas i chatten och kan ändras senare i inställningarna.</div></div>
 <div class="tabs"><button class="tab active" data-tab="join">Gå med</button><button class="tab" data-tab="create">Skapa rum</button></div>
@@ -164,7 +164,7 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 
 <section id="chat-screen" class="screen">
 <header class="header">
-<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.1</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><span id="count" class="online-count">0 online</span></div></div></div>
+<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.1.1</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><span id="count" class="online-count">0 online</span></div></div></div>
 <div id="global-announcement" class="global-announcement" role="status" aria-live="polite"><span class="announcement-label">📢 Meddelande</span><span id="global-announcement-text" class="announcement-text"></span><button id="announcement-expand" type="button" title="Visa hela meddelandet" aria-label="Visa hela meddelandet">↕</button></div><div class="header-right"><button id="group-info-btn" class="icon" title="Gruppinfo">ⓘ</button><button id="settings-btn" class="icon" title="Inställningar">⚙️</button><button id="share-group" class="btn secondary" title="Dela gruppen">🔗 Dela</button><button id="copy" class="btn secondary code-button" title="Håll musen över för att visa koden">Kod <b id="code" class="code-text">••••••</b></button><button id="fullscreen" class="icon" title="Fullskärm">⛶</button></div>
 </header>
 <section class="room-rail" aria-label="Sparade grupper"><div class="rail-title">Dina grupper</div><nav id="room-tabs" aria-label="Grupper"></nav><div class="chat-actions"><button id="all-chats" class="btn secondary" type="button">Alla chattar</button><button id="leave-group" class="btn danger" type="button">Lämna grupp</button></div></section>
@@ -267,6 +267,6 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 </div>
 
 <div id="send-state" class="send-state" role="status" aria-live="polite"></div>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=2.1.1"></script>
 </body>
 </html>

@@ -39,3 +39,22 @@
   #admin-modal { padding: 0; }
   #admin-modal .admin-content { padding: .85rem; }
 }
+
+.gc211-message-summary { margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+.gc211-chart-axis { margin: 0 0 4px; }
+.gc211-chart-plot { position: relative; min-width: 0; }
+.gc211-chart-plot canvas { display: block; width: 100%; height: 224px; touch-action: pan-y; }
+.gc211-chart-plot canvas:focus-visible { outline: 2px solid #b993ff; outline-offset: 3px; }
+.gc211-chart-tooltip {
+  position: absolute;
+  transform: translateX(-50%);
+  max-width: 100%;
+  width: max-content;
+  padding: 6px 9px;
+  border: 1px solid #786498;
+  border-radius: 6px;
+  background: #211a33;
+  color: #f7efff;
+  font-size: .8rem;
+  pointer-events: none;
+}
