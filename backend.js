@@ -60,9 +60,11 @@ export async function connect(config) {
     dmUpload: (path, file) => result(db.storage.from('gc24-private').upload(path,file,{ contentType:file.type,upsert:false })),
     dmImage: async path => URL.createObjectURL(await result(db.storage.from('gc24-private').download(path))),
     watchDM(thread,receive,status) {
-      const channel=db.channel('dm-'+thread).on('postgres_changes',{
-        event:'INSERT',schema:'public',table:'gc2_dm',filter:'thread=eq.'+thread
-      },event=>receive(event.new)).subscribe(status);
+      const source={schema:'public',table:'gc2_dm',filter:'thread=eq.'+thread};
+      const channel=db.channel('dm-'+thread)
+        .on('postgres_changes',{...source,event:'INSERT'},event=>receive(event.new))
+        .on('postgres_changes',{...source,event:'UPDATE'},event=>receive(event.new))
+        .subscribe(status);
       return ()=>db.removeChannel(channel);
     },
     watchControl(callback, status) {

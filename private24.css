@@ -27,3 +27,16 @@
   #chat-screen.gc241-dm .room-rail { flex-direction:column; max-height:34vh; }
   #chat-screen.gc241-dm #private-directory { flex:0 1 auto; }
 }
+
+#private-conversations { flex:1; min-height:0; overflow:auto; padding:8px; }
+#private-conversations h3,#private-directory h3 { margin:.6rem 0 .4rem; }
+#private-conversations:not([hidden]) ~ .chat-actions { display:none; }
+#private-threads { display:grid; gap:5px; }
+#private-threads .btn { overflow-wrap:anywhere; text-align:left; }
+#private-directory:has(#private-error) { overflow:auto; }
+@media(max-width:700px) {
+  #chat-screen.gc241-dm #private-conversations { flex:0 1 auto; }
+}
+#private-panel.gc242-friends #private-log,
+#private-panel.gc242-friends #private-older,
+#private-panel.gc242-friends #private-typing { display:none!important; }

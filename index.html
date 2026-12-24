@@ -145,12 +145,12 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 <meta name="theme-color" content="#1a1a22">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="./pwa.css?v=2.3">
-<link rel="stylesheet" href="./private24.css?v=2.4.1">
+<link rel="stylesheet" href="./private24.css?v=2.4.2">
 </head>
 <body>
 <section id="join-screen" class="screen active">
 <div class="card">
-<header class="logo"><img class="brand-logo brand-logo-home" src="./gruppchat-logo.png" alt="" width="88" height="88"><h1>Gruppchat</h1><div class="sub">Gå med i ett rum med en kod eller skapa ett eget.</div><div class="app-version">Version: 2.4.1</div></header>
+<header class="logo"><img class="brand-logo brand-logo-home" src="./gruppchat-logo.png" alt="" width="88" height="88"><h1>Gruppchat</h1><div class="sub">Gå med i ett rum med en kod eller skapa ett eget.</div><div class="app-version">Version: 2.4.2</div></header>
 <div class="join-content">
 <div class="group"><label>Ditt namn</label><input id="username" maxlength="20" placeholder="Välj ditt namn..." autocomplete="off"><div id="name-lock-hint" class="hint" style="margin-top:6px">Namnet visas i chatten och kan ändras senare i inställningarna.</div></div>
 <div class="tabs"><button class="tab active" data-tab="join">Gå med</button><button class="tab" data-tab="create">Skapa rum</button></div>
@@ -174,12 +174,12 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 
 <section id="chat-screen" class="screen">
 <header class="header">
-<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.4.1</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><h2 id="dm-header">Direktmeddelanden</h2><span id="count" class="online-count">0 online</span></div></div></div>
+<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.4.2</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><h2 id="dm-header">Direktmeddelanden</h2><span id="count" class="online-count">0 online</span></div></div></div>
 <div id="global-announcement" class="global-announcement" role="status" aria-live="polite"><span class="announcement-label">📢 Meddelande</span><span id="global-announcement-text" class="announcement-text"></span><button id="announcement-expand" type="button" title="Visa hela meddelandet" aria-label="Visa hela meddelandet">↕</button></div><div class="header-right"><button id="group-info-btn" class="icon" title="Gruppinfo">ⓘ</button><button id="settings-btn" class="icon" title="Inställningar">⚙️</button><button id="share-group" class="btn secondary" title="Dela gruppen">🔗 Dela</button><button id="copy" class="btn secondary code-button" title="Håll musen över för att visa koden">Kod <b id="code" class="code-text">••••••</b></button><button id="fullscreen" class="icon" title="Fullskärm">⛶</button></div>
 </header>
 <section class="room-rail" aria-label="Sparade grupper"><div class="rail-title gc241-tabs" role="group" aria-label="Sidopanel">
 <button id="groups-toggle" class="btn secondary" type="button" aria-pressed="true" aria-controls="room-tabs">Grupper</button>
-<button id="private-toggle" class="btn secondary" type="button" aria-pressed="false" aria-controls="private-directory">DM:s</button></div><nav id="room-tabs" aria-label="Grupper"></nav><div id="private-directory" hidden><p>Ditt vän-ID <strong id="friend-id"></strong></p>
+<button id="private-toggle" class="btn secondary" type="button" aria-pressed="false" aria-controls="private-conversations">DM:s</button><button id="friends-toggle" class="btn secondary" type="button" aria-pressed="false" aria-controls="private-directory">Vänner</button></div><nav id="room-tabs" aria-label="Grupper"></nav><div id="private-conversations" hidden><h3>Konversationer</h3><div id="private-threads"></div></div><div id="private-directory" hidden><h3>Hitta vänner</h3><p>Ditt vän-ID <strong id="friend-id"></strong></p>
 <form id="friend-search"><label>Sök vän-ID <input id="friend-query" required maxlength="45" placeholder="Alex#4821"></label><button class="btn secondary">Sök</button></form>
 <div id="friend-result" role="status"></div><div id="private-people"></div>
 </div><div class="chat-actions"><button id="all-chats" class="btn secondary" type="button">Alla chattar</button><button id="leave-group" class="btn danger" type="button">Lämna grupp</button></div></section>
@@ -308,6 +308,6 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 <div class="pwa-notice" id="pwa-update" role="status" hidden>En uppdatering är klar. Skicka klart eventuella utkast först. <button class="btn secondary" type="button" id="pwa-reload">Ladda om</button></div>
 
 <script type="module" src="./pwa.js?v=2.4"></script>
-<script type="module" src="./app.js?v=2.4.1"></script>
+<script type="module" src="./app.js?v=2.4.2"></script>
 </body>
 </html>

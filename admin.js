@@ -1,4 +1,4 @@
-import { connectAdmin } from './admin-backend.js?v=2.4';
+import { connectAdmin } from './admin-backend.js?v=2.4.2';
 import { deployment, sandbox } from './config.js?v=2.3';
 import { captchaToken } from './turnstile.js?v=2.3';
 import { activityChart, messageLineChart } from './charts.js?v=2.3';
@@ -672,20 +672,36 @@ const categories = { harassment: 'Trakasserier', spam: 'Skräppost', privacy: 'I
 const reportStates = { open: 'Öppna', dismissed: 'Avvisade', removed: 'Borttagna', all: 'Alla' };
 function moderationPage(data) {
   const privateReports = el('div');
-  page.append(panel('Privata rapporter', action('Visa privata rapporter', async () => {
-    const reports = await rpc('dm_reports', { p_report:null });
+  const privateDetail = el('div');
+  const privateConfirm = el('div');
+  const states = {open:'Öppen',handled:'Hanterad',dismissed:'Avvisad',removed:'Meddelande borttaget'};
+  async function loadPrivateReports() {
+    const reports = await rpc('dm_reports', {p_report:null});
     if (!privateReports.isConnected) return;
+    privateDetail.replaceChildren();
+    privateConfirm.replaceChildren();
     privateReports.replaceChildren();
     if (!reports.length) privateReports.append(el('p','Inga privata rapporter.'));
-    for (const row of reports) privateReports.append(action(time(row.created_at) + ' · ' + row.category +
-      (row.reviewed_at ? ' · Granskad' : ''), async () => {
-      const message = await rpc('dm_reports', { p_report:row.id });
-      if (privateReports.isConnected) privateDetail.replaceChildren(
-        el('p',message.text || 'Rapporterad bild'),el('p',time(message.created_at),'hint'));
+    for (const row of reports) privateReports.append(action(time(row.created_at)+' · '+row.category+
+      ' · '+(states[row.status]||states.open), async () => {
+      const message = await rpc('dm_reports',{p_report:row.id});
+      if (!privateDetail.isConnected) return;
+      privateConfirm.replaceChildren();
+      privateDetail.replaceChildren(el('p',message.removed ? 'Meddelandet har tagits bort.' :
+        message.text || 'Rapporterad bild'),el('p',time(message.created_at),'hint'));
+      if (message.status !== 'open') return;
+      async function resolve(status) {
+        await rpc('resolve_dm_report',{p_report:row.id,p_action:status});
+        await loadPrivateReports();
+        feedback(states[status]+'.');
+      }
+      privateDetail.append(action('Markera som hanterad',()=>resolve('handled')),
+        action('Avvisa rapporten',()=>resolve('dismissed')),
+        action('Ta bort privat meddelande',()=>confirmation(privateConfirm,'Ta bort rapporterat privat meddelande',
+          'Meddelandets innehåll försvinner för båda deltagarna.',()=>resolve('removed')), 'btn danger'));
     }));
-    privateReports.append(privateDetail);
-  }),privateReports));
-  const privateDetail = el('div');
+  }
+  page.append(panel('Privata rapporter',action('Visa privata rapporter',loadPrivateReports),privateReports,privateDetail,privateConfirm));
   const state = lists.moderation;
   const rows = records(data, 'reports');
   const detail = el('div');

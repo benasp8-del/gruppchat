@@ -1,8 +1,10 @@
-import { compareMessages, PAGE_SIZE } from './backend.js?v=2.4';
+import { compareMessages, PAGE_SIZE } from './backend.js?v=2.4.2';
 
 export function privateChat({ $, db, rpc, node, button, identity, hasRoom, report }) {
   const panel=$('private-panel'), roster=$('private-people'), log=$('private-log'), form=$('private-form');
   const screen=$('chat-screen');
+  const conversations=$('private-threads');
+  const entries=new Map();
   let directory, active, rows=new Map(), closeWatch, timer, lastTyping=0, fetching=false, initial=false;
   let older=false, reading, epoch=0, revision=0, draft;
   const urls=new Set();
@@ -13,9 +15,11 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
     const wasOpen=!panel.hidden;
     epoch++; revision++; panel.hidden=true; clearTimeout(timer);
     $('private-directory').hidden=true;
+    $('private-conversations').hidden=true;
     screen.classList.remove('gc241-dm');
     $('groups-toggle').setAttribute('aria-pressed','true');
     $('private-toggle').setAttribute('aria-pressed','false');
+    $('friends-toggle').setAttribute('aria-pressed','false');
     if(wasOpen&&!hasRoom()) {
       screen.classList.remove('active');
       $('join-screen').classList.add('active');
@@ -24,9 +28,9 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
     for(const url of urls) URL.revokeObjectURL(url);
     urls.clear();
     for (const image of log.querySelectorAll('img')) imageObserver.unobserve(image);
-    log.replaceChildren(); roster.replaceChildren(); $('friend-result').replaceChildren(); form.reset();
+    entries.clear(); log.replaceChildren(); roster.replaceChildren(); conversations.replaceChildren(); $('friend-result').replaceChildren(); form.reset();
     $('private-error').textContent='';
-    $('friend-id').textContent=''; $('private-toggle').textContent='DM:s';
+    $('friend-id').textContent=''; $('friends-toggle').textContent='Vänner';
     $('private-heading').textContent='Välj en privat konversation';
   };
   async function act(id,action) {
@@ -37,32 +41,49 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
   function showDirectory() {
     $('friend-id').textContent=directory.mine;
     const pending=directory.people.filter(p=>p.status==='pending'&&!p.outgoing).length;
-    $('private-toggle').textContent='DM:s'+(pending?' · '+pending:'');
+    $('friends-toggle').textContent='Vänner'+(pending?' · '+pending:'');
     const savedFocus=document.activeElement;
     const focused=roster.contains(savedFocus);
     const focusIndex=focused?[...roster.querySelectorAll('button')].indexOf(savedFocus):-1;
     roster.replaceChildren();
+    conversations.replaceChildren();
+    const sections=Object.fromEntries(['Inkommande förfrågningar','Skickade förfrågningar','Vänner','Blockerade'].map(title=>{
+      const section=node('section','');
+      section.append(node('h3','',title));
+      roster.append(section);
+      return [title,section];
+    }));
     for(const person of directory.people) {
+      if(person.has_messages || person.thread===active) {
+        const title=person.name+(person.unread?' · '+person.unread+' olästa':'');
+        const thread=button(title,()=>selectThread(person.thread));
+        if(person.thread===active) thread.setAttribute('aria-current','true');
+        conversations.append(thread);
+      }
+      if(person.status==='closed') continue;
       const row=node('div','gc24-person');
       const name=person.name+' · '+labels[person.status]+(person.online?' · Online':'')+(person.unread?' · '+person.unread+' olästa':'');
-      row.append(person.status==='pending'?node('span','',name):button(name,()=>openThread(person.thread)));
+      row.append(node('span','',name));
       if(person.status==='pending') {
         if(person.outgoing) row.append(button('Avbryt',()=>act(person.id,'cancel')));
         else row.append(button('Acceptera',()=>act(person.id,'accept')),button('Neka',()=>act(person.id,'decline')));
       }
-      if(person.status==='accepted') row.append(button('Ta bort vän',()=>act(person.id,'remove')));
+      if(person.status==='accepted') row.append(button('Starta konversation',()=>selectThread(person.thread)),
+        button('Ta bort vän',()=>act(person.id,'remove')));
       if(!directory.blocked.some(p=>p.id===person.id)) row.append(button('Blockera',()=>{
         if(confirm('Blockera '+person.name+'?')) return act(person.id,'block');
       }));
-      roster.append(row);
+      sections[person.status==='accepted'?'Vänner':person.outgoing?'Skickade förfrågningar':'Inkommande förfrågningar'].append(row);
     }
     for(const person of directory.blocked) {
       const row=node('div','gc24-person',person.name+' · Blockerad');
       row.append(button('Avblockera',()=>act(person.id,'unblock')));
-      roster.append(row);
+      sections.Blockerade.append(row);
     }
+    for(const section of Object.values(sections)) if(section.childElementCount===1) section.append(node('p','hint','Inga'));
+    if(!conversations.childElementCount) conversations.append(node('p','hint','Starta en konversation under Vänner.'));
     if(focusIndex>=0) roster.querySelectorAll('button')[focusIndex]?.focus({preventScroll:true});
-    form.hidden=current()?.status!=='accepted';
+    form.hidden=current()?.status!=='accepted' || !$('private-conversations').hidden && panel.hidden || !$('private-directory').hidden;
     $('private-typing').textContent=current()?.typing ? current().name+' skriver…' : '';
   }
   async function refresh() {
@@ -81,15 +102,24 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
     catch(error) { report(error); }
     finally { if(!panel.hidden) timer=setTimeout(tick,active?3000:10000); }
   }
-  async function open() {
+  async function open(mode='dm') {
     if(!identity() || !db.chatFeatures) throw Error('Välj först ett namn i Gruppchat.');
     panel.hidden=false;
-    $('private-directory').hidden=false;
+    $('private-directory').hidden=mode!=='friends';
+    $('private-conversations').hidden=mode!=='dm';
+    panel.classList.toggle('gc242-friends',mode==='friends');
+    $('private-heading').textContent=mode==='friends'?'Vänner':current()?.name||'Välj en privat konversation';
     screen.classList.add('active','gc241-dm');
     $('join-screen').classList.remove('active');
     $('groups-toggle').setAttribute('aria-pressed','false');
-    $('private-toggle').setAttribute('aria-pressed','true');
+    $('private-toggle').setAttribute('aria-pressed',String(mode==='dm'));
+    $('friends-toggle').setAttribute('aria-pressed',String(mode==='friends'));
+    if(directory) showDirectory();
     await tick();
+  }
+  async function selectThread(thread) {
+    await open('dm');
+    return openThread(thread);
   }
   function personResult(person) {
     const result=$('friend-result');
@@ -102,7 +132,7 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
   }
   async function fromGroup(id,name) {
     if(id===identity()) return;
-    await open();
+    await open('friends');
     personResult({id,name});
   }
   $('friend-search').addEventListener('submit',async event=>{
@@ -120,10 +150,20 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
     const oldHeight=log.scrollHeight, stick=oldHeight-log.scrollTop-log.clientHeight<60;
     const fragment=document.createDocumentFragment();
     for(const row of [...batch].sort(compareMessages)) {
-      if(rows.has(row.id)) continue;
+      const existing=entries.get(row.id);
+      if(existing) {
+        if(row.removed_at && !rows.get(row.id)?.removed_at) {
+          rows.set(row.id,row);
+          const image=existing.querySelector('img');
+          if(image) { imageObserver.unobserve(image); if(image.src) { URL.revokeObjectURL(image.src); urls.delete(image.src); } }
+          existing.replaceChildren(node('p','hint','Meddelandet har tagits bort.'));
+        }
+        continue;
+      }
       rows.set(row.id,row);
       const entry=node('article','gc24-message'+(row.author_id===identity()?' own':''));
       entry.append(node('small','hint',(row.author_id===identity()?'Du':current()?.name||'Vän')+' · '+new Date(row.created_at).toLocaleString('sv-SE')));
+      if(row.removed_at) entry.append(node('p','hint','Meddelandet har tagits bort.'));
       if(row.text) entry.append(node('p','',row.text));
       if(row.image_path) {
         const image=node('img','gc24-image');
@@ -133,7 +173,7 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
         image.dataset.path=row.image_path;
         entry.append(image);
       }
-      if(row.author_id!==identity()) {
+      if(row.author_id!==identity()&&!row.removed_at) {
         const form=node('form','gc24-report'); form.hidden=true;
         const category=document.createElement('select');
         category.setAttribute('aria-label','Kategori');
@@ -145,6 +185,7 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
         entry.append(button('Rapportera',()=>{form.hidden=!form.hidden;},'msg-action'),form);
       }
       fragment.append(entry);
+      entries.set(row.id,entry);
     }
     if(prepend) { log.prepend(fragment); log.scrollTop+=log.scrollHeight-oldHeight; }
     else { log.append(fragment); if(stick) log.scrollTop=log.scrollHeight; }
@@ -168,7 +209,7 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
     const version=++epoch;
     active=thread; draft=null; lastTyping=0; reading=null; fetching=false; initial=true;
     $('private-heading').textContent=current()?.name || 'Privat konversation';
-    rows=new Map(); closeWatch?.(); form.reset();
+    rows=new Map(); entries.clear(); closeWatch?.(); form.reset();
     $('private-older').hidden=true;
     for(const image of log.querySelectorAll('img')) imageObserver.unobserve(image);
     for(const url of urls) URL.revokeObjectURL(url);
@@ -236,6 +277,7 @@ export function privateChat({ $, db, rpc, node, button, identity, hasRoom, repor
   });
   $('private-emoji').onclick=()=>{input.setRangeText('🙂',input.selectionStart,input.selectionEnd,'end');input.focus();};
   $('groups-toggle').onclick=close;
+  $('friends-toggle').onclick=()=>open('friends').catch(report);
   panel.addEventListener('keydown',event=>{ if(event.key==='Escape') close(); });
   for(const id of ['private-toggle','private-home']) $(id).onclick=()=>open().catch(report);
   return {close,fromGroup,refresh};
