@@ -1,8 +1,9 @@
 import { deployment, sandbox } from './config.js?v=2.3';
 import { captchaToken } from './turnstile.js?v=2.3';
-import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js?v=2.3';
+import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js?v=2.4';
 import { activityChart } from './charts.js?v=2.3';
 import { chatFeatures } from './chat22.js?v=2.3';
+import { privateChat } from './private24.js?v=2.4';
 
 const $ = id => document.getElementById(id);
 const db = await connect(sandbox).catch(error => {
@@ -12,6 +13,7 @@ const db = await connect(sandbox).catch(error => {
 });
 const box = $('messages');
 const older = $('older');
+const dm = privateChat({ $, db, rpc, node, button, identity:()=>profile && uid, report:error=>{ $('private-error').textContent=error.message||String(error); if($('private-panel').hidden) report(error); } });
 const features = chatFeatures({ $, db, rpc, node, button, state: () => ({ uid, members, view }), drawRooms, merge, bottom, nearBottom, loadOlder, report });
 $('poll-open').hidden = !db.chatFeatures;
 const formatTime = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit' });
@@ -102,6 +104,7 @@ function writeLocal(key, value) {
   try { localStorage.setItem('gc2-' + key, value); } catch {}
 }
 function restoreUnread() {
+  dm.close();
   unread.clear();
   features.clearIdentity();
   if (db.chatFeatures) return;
@@ -730,7 +733,9 @@ function paintRow(v, row) {
   const hue = [...row.author_id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 0);
   el.style.setProperty('--msg-color', 'hsl(' + hue + ' 72% 62%)');
   const meta = node('div', 'meta');
-  meta.append(node('span', 'name-color', mine ? 'Du' : row.display_name || 'Okänd'), ' · ' + formatTime.format(new Date(row.created_at)));
+  const author = row.display_name || 'Okänd';
+  meta.append(mine || !db.chatFeatures ? node('span','name-color',mine?'Du':author) :
+    button(author,()=>dm.fromGroup(row.author_id,author),'name-color gc24-name'), ' · ' + formatTime.format(new Date(row.created_at)));
   el.append(meta);
   if (row.pinned && !row.deleted) el.append(node('div', 'message-pinned-label', '📌 Fäst meddelande'));
   const bubble = node('div', 'bubble');
@@ -1234,7 +1239,7 @@ for (const [dialog, close] of [
   ['group-customize-modal', 'group-customize-close']
 ]) closeDialog(dialog, close);
 for (const id of ['admin-start-btn', 'admin-open-btn', 'lock-admin-btn', 'gc2-suspended-admin']) {
-  handle(id, 'click', async () => (await import('./admin.js?v=2.3')).openAdmin());
+  handle(id, 'click', async () => (await import('./admin.js?v=2.4')).openAdmin());
 }
 handle('gc2-suspended-check', 'click', refreshAccess);
 document.addEventListener('gc2-control-changed', () => loadControl().catch(report));

@@ -1,6 +1,7 @@
 let deferredPrompt;
 const displayMode = matchMedia('(display-mode: standalone)');
 let installed = false;
+let prompting = false;
 let reloadForUpdate = false;
 let registration;
 
@@ -30,16 +31,32 @@ function setupInstallPanel() {
       : 'Öppna Gruppchat från Start-menyn i Windows.';
     panel.querySelector('[data-install-fallback]').textContent = edge
       ? 'Öppna menyn …, välj Appar och installera Gruppchat. När det är klart finns appen i Start-menyn.'
-      : 'Använd installationsikonen i adressfältet eller öppna Chrome-menyn ⋮ → Casta, spara och dela → Installera sidan som en app. På skolans Chromebook styr skolans inställningar om installation är tillåten.';
-    panel.querySelector('button').addEventListener('click', async () => {
+      : 'Om Chrome visar en installationsikon i adressfältet eller ett installationsalternativ i menyn kan du använda det.';
+    const status = panel.querySelector('[data-install-status]');
+    const school = chromeOS ? ' På en skol-Chromebook kan installation vara begränsad av skolans administratör.' : '';
+    const button = panel.querySelector('button');
+    button.addEventListener('click', async () => {
       guide.open = true;
-      if (!deferredPrompt) return;
+      if (prompting) return;
+      if (!deferredPrompt) {
+        status.textContent = 'Webbläsarens installationsdialog är inte tillgänglig just nu.' + school;
+        return;
+      }
       const prompt = deferredPrompt;
       deferredPrompt = undefined;
+      prompting = true;
+      button.disabled = true;
+      status.textContent = 'Väntar på ditt svar i installationsdialogen…';
       try {
-        await prompt.prompt();
+        const result = await prompt.prompt();
+        status.textContent = result.outcome === 'accepted'
+          ? 'Installationen har bekräftats. Gruppchat visas i applistan när den är klar.'
+          : 'Installationen avbröts. Du kan fortsätta använda Gruppchat i webbläsaren.';
       } catch {
-        // The browser menu remains available if the native prompt cannot open.
+        status.textContent = 'Installationsdialogen kunde inte öppnas. Gruppchat går fortfarande att använda i webbläsaren.' + school;
+      } finally {
+        prompting = false;
+        button.disabled = false;
       }
     });
   }

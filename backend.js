@@ -57,6 +57,14 @@ export async function connect(config) {
       }
     },
     image: async (path) => URL.createObjectURL(await result(db.storage.from('gc2-images').download(path))),
+    dmUpload: (path, file) => result(db.storage.from('gc24-private').upload(path,file,{ contentType:file.type,upsert:false })),
+    dmImage: async path => URL.createObjectURL(await result(db.storage.from('gc24-private').download(path))),
+    watchDM(thread,receive,status) {
+      const channel=db.channel('dm-'+thread).on('postgres_changes',{
+        event:'INSERT',schema:'public',table:'gc2_dm',filter:'thread=eq.'+thread
+      },event=>receive(event.new)).subscribe(status);
+      return ()=>db.removeChannel(channel);
+    },
     watchControl(callback, status) {
       const ch = db.channel('gc2-control').on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'gc2_control', filter: 'id=eq.1'

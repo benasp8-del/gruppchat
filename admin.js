@@ -1,4 +1,4 @@
-import { connectAdmin } from './admin-backend.js?v=2.3';
+import { connectAdmin } from './admin-backend.js?v=2.4';
 import { deployment, sandbox } from './config.js?v=2.3';
 import { captchaToken } from './turnstile.js?v=2.3';
 import { activityChart, messageLineChart } from './charts.js?v=2.3';
@@ -651,6 +651,21 @@ function roomsPage(data) {
 const categories = { harassment: 'Trakasserier', spam: 'Skräppost', privacy: 'Integritet', other: 'Annat' };
 const reportStates = { open: 'Öppna', dismissed: 'Avvisade', removed: 'Borttagna', all: 'Alla' };
 function moderationPage(data) {
+  const privateReports = el('div');
+  page.append(panel('Privata rapporter', action('Visa privata rapporter', async () => {
+    const reports = await rpc('dm_reports', { p_report:null });
+    if (!privateReports.isConnected) return;
+    privateReports.replaceChildren();
+    if (!reports.length) privateReports.append(el('p','Inga privata rapporter.'));
+    for (const row of reports) privateReports.append(action(time(row.created_at) + ' · ' + row.category +
+      (row.reviewed_at ? ' · Granskad' : ''), async () => {
+      const message = await rpc('dm_reports', { p_report:row.id });
+      if (privateReports.isConnected) privateDetail.replaceChildren(
+        el('p',message.text || 'Rapporterad bild'),el('p',time(message.created_at),'hint'));
+    }));
+    privateReports.append(privateDetail);
+  }),privateReports));
+  const privateDetail = el('div');
   const state = lists.moderation;
   const rows = records(data, 'reports');
   const detail = el('div');
