@@ -1,7 +1,8 @@
 import { deployment, sandbox } from './config.js';
 import { captchaToken } from './turnstile.js';
-import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js';
+import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js?v=2.2';
 import { activityChart } from './charts.js';
+import { chatFeatures } from './chat22.js?v=2.2';
 
 const $ = id => document.getElementById(id);
 const db = await connect(sandbox).catch(error => {
@@ -11,6 +12,8 @@ const db = await connect(sandbox).catch(error => {
 });
 const box = $('messages');
 const older = $('older');
+const features = chatFeatures({ $, db, rpc, node, button, state: () => ({ uid, members, view }), drawRooms, merge, bottom, nearBottom, loadOlder, report });
+$('poll-open').hidden = !db.chatFeatures;
 const formatTime = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit' });
 const roomWatches = new Map();
 const unread = new Map();
@@ -24,6 +27,7 @@ let room = null;
 let members = [];
 let online = new Set();
 let presence = null;
+let stopTyping;
 let view = null;
 let opening = 0;
 let authEpoch = 0;
@@ -99,6 +103,8 @@ function writeLocal(key, value) {
 }
 function restoreUnread() {
   unread.clear();
+  features.clearIdentity();
+  if (db.chatFeatures) return;
   try {
     for (const [id, count] of JSON.parse(readLocal('unread-' + uid) || '[]')) unread.set(id, count);
   } catch {}
@@ -265,8 +271,10 @@ function drawRooms() {
   tabs.replaceChildren();
   if (rooms.length) saved.append(node('div', 'hint', 'Dina sparade grupper'));
   for (const item of rooms) {
-    const unreadCount = unread.get(item.id) || 0;
-    const label = item.name + (unreadCount ? ' · ' + (unreadCount > 99 ? '99+' : unreadCount) + ' olästa' : '');
+    const status = features.counts(item.id);
+    const unreadCount = db.chatFeatures ? status?.unread || 0 : unread.get(item.id) || 0;
+    const label = item.name + (unreadCount ? ' · ' + (unreadCount > 99 ? '99+' : unreadCount) + ' olästa' : '') +
+      (status?.mentions ? ' · @ ' + status.mentions : '');
     const row = node('div', 'saved-chat');
     const open = button(label, () => openRoom(item.id));
     open.style.flex = '1';
@@ -297,14 +305,17 @@ async function loadRooms() {
   }
   for (const item of rooms) {
     if (!roomWatches.has(item.id)) roomWatches.set(item.id, db.watchRoom(item.id, receive, state => {
+      if (state === 'SUBSCRIBED') features.queueCounts();
       if (room?.id !== item.id || !view) return;
       if (state === 'SUBSCRIBED') void syncView();
       else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(state)) report('Realtidsanslutningen bröts. Chatten försöker återansluta.', 'connection');
     }));
   }
   drawRooms();
+  features.queueCounts();
 }
 function receive(row, event) {
+  if (row.message_channel === 'chat' && (event === 'INSERT' || row.deleted)) features.queueCounts();
   if (view?.room === row.room_id && view.channel === row.message_channel) {
     if (view.loadingInitial) {
       if ((view.buffer.get(row.id)?.revision ?? 0) <= row.revision) view.buffer.set(row.id, row);
@@ -328,9 +339,11 @@ function receive(row, event) {
     }
   }
   if (event !== 'INSERT' || row.author_id === uid || room?.id === row.room_id || !remember(row.id)) return;
-  unread.set(row.room_id, (unread.get(row.room_id) || 0) + 1);
-  saveUnread();
-  drawRooms();
+  if (!db.chatFeatures) {
+    unread.set(row.room_id, (unread.get(row.room_id) || 0) + 1);
+    saveUnread();
+    drawRooms();
+  }
   if (readLocal('notifications') === 'on' && 'Notification' in window && Notification.permission === 'granted') {
     try { new Notification(rooms.find(r => r.id === row.room_id)?.name || 'Gruppchat', { body: row.image_path ? '🖼️ Bild' : row.text || 'Nytt meddelande' }); } catch {}
   }
@@ -344,6 +357,9 @@ function resetRoom() {
   online = new Set();
   presence?.close();
   presence = null;
+  stopTyping?.();
+  stopTyping = null;
+  features.reset();
   for (const id of dialogIds) $(id).hidden = true;
   $('chat-screen').classList.remove('active');
   $('join-screen').classList.add('active');
@@ -423,6 +439,7 @@ async function openRoom(id) {
   }
   clearStatus();
   presence?.close();
+  stopTyping?.();
   online = new Set();
   applyRoomState(state);
   unread.delete(id);
@@ -436,6 +453,7 @@ async function openRoom(id) {
     online = new Set(ids);
     paintMembers();
   });
+  stopTyping = db.watchTyping?.(id, features.receiveTyping);
   await openView('chat', initialPage);
 }
 async function leave(id) {
@@ -500,8 +518,10 @@ async function page(v, before = null) {
   });
 }
 async function openView(channel, initialPage) {
-  const v = { room: room.id, channel, rows: new Map(), nodes: new Map(), refs: new Map(), buffer: new Map(), oldest: null, newest: null, hasOlder: false, loadingInitial: true };
+  const v = { room: room.id, channel, rows: new Map(), nodes: new Map(), refs: new Map(), buffer: new Map(), oldest: null, newest: null, hasOlder: false, loadingInitial: true, openingUnread: true };
   view = v;
+  features.reset();
+  $('poll-open').hidden = !db.chatFeatures || channel !== 'chat';
   pendingSend = null;
   cancelReply();
   clearMessages();
@@ -535,7 +555,11 @@ async function openView(channel, initialPage) {
     merge(v, [...rows, ...v.buffer.values()]);
     v.buffer.clear();
     v.loadingInitial = false;
-    bottom();
+    const positioned = await features.opened(v);
+    if (view !== v) return;
+    v.openingUnread = false;
+    if (!positioned) bottom();
+    features.reading();
     refreshPinned().catch(report);
     fillReplies(v).catch(report);
     // When the page starts before room state, also fetch any messages received in that interval.
@@ -650,6 +674,8 @@ function merge(v, rows, options = {}) {
   const changed = new Set();
   const added = [];
   for (const row of rows) {
+    if (v.channel === 'chat' && row.message_channel === 'chat' &&
+      (!v.lastReadCandidate || compareMessages(row, v.lastReadCandidate) > 0)) v.lastReadCandidate = row;
     if (row.room_id !== v.room) continue;
     const previous = v.rows.get(row.id);
     const ref = v.refs.get(row.id);
@@ -679,6 +705,7 @@ function merge(v, rows, options = {}) {
     }
   }
   for (const id of changed) repaintReplies(v, id);
+  if (v.firstUnread) features.divider(v);
   if (stick) bottom();
   else if (options.live && incoming) {
     newCount += incoming;
@@ -686,6 +713,7 @@ function merge(v, rows, options = {}) {
     $('new-messages-btn').hidden = false;
   }
   drawScheduleEmpty(v);
+  features.reading();
 }
 function drawScheduleEmpty(v) {
   box.querySelector('.schedule-empty')?.remove();
@@ -714,8 +742,19 @@ function paintRow(v, row) {
   }
   if (row.deleted) bubble.append(node('i', '', 'Meddelandet har tagits bort'));
   else if (v.channel === 'chat' && row.text) {
-    const parts = row.text.split(/(https?:\/\/[^\s]+)(?=\s|$)/i);
+    let remaining = [...row.text];
+    let offset = 0;
+    const chunks = [];
+    for (const mention of row.mentions || []) {
+      const length = [...mention.label].length + 1;
+      chunks.push(remaining.slice(offset, mention.offset).join(''));
+      chunks.push(node('mark', 'gc22-mention', '@' + mention.label));
+      offset = mention.offset + length;
+    }
+    chunks.push(remaining.slice(offset).join(''));
+    const parts = chunks.flatMap(chunk => typeof chunk === 'string' ? chunk.split(/(https?:\/\/[^\s]+)(?=\s|$)/i) : [chunk]);
     for (const part of parts) {
+      if (typeof part !== 'string') { bubble.append(part); continue; }
       if (!/^https?:\/\//i.test(part)) { bubble.append(part); continue; }
       try {
         const link = node('a', 'link', part);
@@ -726,6 +765,7 @@ function paintRow(v, row) {
       } catch { bubble.append(part); }
     }
   }
+  if (!row.deleted) features.renderPoll(v,row,bubble);
   if (!row.deleted && row.image_path) {
     const img = node('img', 'image' + (v.channel === 'schedule' ? ' schedule-image' : ''));
     img.alt = 'Uppladdad bild';
@@ -1044,7 +1084,8 @@ async function send(file = null) {
   const v = view;
   const from = uid;
   const input = $('input');
-  const text = file || v.channel === 'schedule' ? null : input.value.trim();
+  const visibleText = input.value.trim();
+  const text = file || v.channel === 'schedule' ? null : db.chatFeatures ? features.messageText() : visibleText;
   if (!file && !text) return;
   if (file && (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(file.type) || file.size > 8 * 1024 * 1024)) {
     throw new Error('Välj en JPEG-, PNG-, WebP-, GIF- eller AVIF-bild på högst 8 MB.');
@@ -1089,7 +1130,7 @@ async function send(file = null) {
     if (pendingSend === draft) pendingSend = null;
     if (view !== v) return;
     merge(v, [row], { live: true });
-    if (!file && input.value.trim() === text) input.value = '';
+    if (!file && input.value.trim() === visibleText) { input.value = ''; features.clearDraft(); }
     if (reply?.id === replyId) cancelReply();
     clearStatus();
   } finally {
@@ -1122,6 +1163,7 @@ for (const channel of ['chat', 'schedule']) handle('view-' + channel + '-btn', '
 });
 handle('older', 'click', loadOlder);
 box.addEventListener('scroll', () => {
+  features.reading();
   if (nearBottom()) resetScroll();
   if (box.scrollTop < 90 && view?.hasOlder && !view.loadFailed && !view.olderFailed) {
     loadOlder().catch(report);
@@ -1135,7 +1177,7 @@ handle('file', 'change', async () => {
   if (file) await send(file);
 });
 handle('cancel-reply', 'click', cancelReply);
-handle('new-messages-btn', 'click', bottom);
+handle('new-messages-btn', 'click', () => features.jump(view));
 handle('settings-btn', 'click', () => { $('settings-modal').hidden = false; });
 handle('change-name-btn', 'click', async () => {
   const name = prompt('Nytt visningsnamn (max 20 tecken):', profile?.display_name || '')?.trim();
@@ -1262,7 +1304,10 @@ window.addEventListener('online', () => {
 let hiddenAt = document.hidden ? Date.now() : 0;
 document.addEventListener('visibilitychange', () => {
   presence?.visible(!document.hidden);
+  features.renderTyping();
   if (document.hidden) { hiddenAt = Date.now(); return; }
+  features.queueCounts();
+  features.reading();
   if (view && hiddenAt && Date.now() - hiddenAt >= 10000) void syncView();
   hiddenAt = 0;
 });

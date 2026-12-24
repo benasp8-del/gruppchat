@@ -34,6 +34,7 @@ export async function connect(config) {
     return data;
   };
   return {
+    chatFeatures: true,
     session: async () => (await result(db.auth.getSession())).session,
     async signIn(captchaToken) {
       if (deployment.requireCaptcha && !captchaToken) throw new Error('Registreringskontrollen måste slutföras.');
@@ -68,6 +69,14 @@ export async function connect(config) {
       }, event => receive(event.new, 'INSERT')).on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'gc2_messages', filter: 'room_id=eq.' + room
       }, event => receive(event.new, 'UPDATE')).subscribe(status);
+      return () => db.removeChannel(ch);
+    },
+    watchTyping(room, receive) {
+      const source = { schema: 'public', table: 'gc2_typing', filter: 'room_id=eq.' + room };
+      const ch = db.channel('gc22-typing-' + room)
+        .on('postgres_changes', { ...source, event: 'INSERT' }, event => receive(event.new))
+        .on('postgres_changes', { ...source, event: 'UPDATE' }, event => receive(event.new))
+        .subscribe();
       return () => db.removeChannel(ch);
     },
     watchPresence(room, uid, receive) {
