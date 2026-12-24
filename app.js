@@ -1,8 +1,8 @@
-import { deployment, sandbox } from './config.js';
-import { captchaToken } from './turnstile.js';
-import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js?v=2.2';
-import { activityChart } from './charts.js';
-import { chatFeatures } from './chat22.js?v=2.2';
+import { deployment, sandbox } from './config.js?v=2.3';
+import { captchaToken } from './turnstile.js?v=2.3';
+import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js?v=2.3';
+import { activityChart } from './charts.js?v=2.3';
+import { chatFeatures } from './chat22.js?v=2.3';
 
 const $ = id => document.getElementById(id);
 const db = await connect(sandbox).catch(error => {
@@ -1234,7 +1234,7 @@ for (const [dialog, close] of [
   ['group-customize-modal', 'group-customize-close']
 ]) closeDialog(dialog, close);
 for (const id of ['admin-start-btn', 'admin-open-btn', 'lock-admin-btn', 'gc2-suspended-admin']) {
-  handle(id, 'click', async () => (await import('./admin.js?v=2.1.1')).openAdmin());
+  handle(id, 'click', async () => (await import('./admin.js?v=2.3')).openAdmin());
 }
 handle('gc2-suspended-check', 'click', refreshAccess);
 document.addEventListener('gc2-control-changed', () => loadControl().catch(report));

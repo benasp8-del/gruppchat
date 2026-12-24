@@ -1,0 +1,11 @@
+[data-install-panel] { margin: 10px 0; text-align:left; }
+[data-install-panel] details { margin-top:8px; }
+[data-install-panel] summary { cursor:pointer; }
+.pwa-notice {
+  position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:260;
+  width:max-content; max-width:calc(100% - 24px); padding:8px 12px;
+  color:#eeeaf6; background:#251d34; border:1px solid #7356a2; border-radius:8px;
+  box-shadow:0 6px 18px #0005;
+}
+.pwa-notice[hidden] { display:none; }
+#pwa-offline:not([hidden]) + #pwa-update { top:64px; }

@@ -1,4 +1,4 @@
-import { deployment } from './config.js';
+import { deployment } from './config.js?v=2.3';
 
 export const PAGE_SIZE = 50;
 

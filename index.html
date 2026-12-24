@@ -138,15 +138,18 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 @media(max-width:430px){#admin-modal .admin-dashboard-stats{gap:7px}#admin-modal .admin-dashboard-stats .admin-stat{padding:11px;min-height:78px}#admin-modal .admin-dashboard-stats .admin-stat>b{font-size:22px}#admin-modal .admin-nav-item{padding:8px 9px}}
 
 </style>
-<link rel="stylesheet" href="./admin.css?v=2.1.1">
-<link rel="stylesheet" href="./ui21.css">
+<link rel="stylesheet" href="./admin.css?v=2.3">
+<link rel="stylesheet" href="./ui21.css?v=2.3">
 <link rel="icon" type="image/png" href="./gruppchat-logo.png">
-<link rel="stylesheet" href="./chat22.css?v=2.2">
+<link rel="stylesheet" href="./chat22.css?v=2.3">
+<meta name="theme-color" content="#1a1a22">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./pwa.css?v=2.3">
 </head>
 <body>
 <section id="join-screen" class="screen active">
 <div class="card">
-<header class="logo"><img class="brand-logo brand-logo-home" src="./gruppchat-logo.png" alt="" width="88" height="88"><h1>Gruppchat</h1><div class="sub">Gå med i ett rum med en kod eller skapa ett eget.</div><div class="app-version">Version: 2.2</div></header>
+<header class="logo"><img class="brand-logo brand-logo-home" src="./gruppchat-logo.png" alt="" width="88" height="88"><h1>Gruppchat</h1><div class="sub">Gå med i ett rum med en kod eller skapa ett eget.</div><div class="app-version">Version: 2.3</div></header>
 <div class="join-content">
 <div class="group"><label>Ditt namn</label><input id="username" maxlength="20" placeholder="Välj ditt namn..." autocomplete="off"><div id="name-lock-hint" class="hint" style="margin-top:6px">Namnet visas i chatten och kan ändras senare i inställningarna.</div></div>
 <div class="tabs"><button class="tab active" data-tab="join">Gå med</button><button class="tab" data-tab="create">Skapa rum</button></div>
@@ -158,14 +161,18 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 <div class="group"><label>Gruppens namn</label><input id="room-name" maxlength="40" placeholder="T.ex. Klassen"></div>
 <button id="create-btn" class="btn full">Skapa nytt rum</button>
 </div>
-<div id="captcha"></div><button id="admin-start-btn" class="btn secondary" type="button">🛡️ Admin</button><div id="dev-mode" class="hint" role="status"></div><div id="saved-chats" class="saved-chats"></div><div id="error" class="error" hidden></div>
+<div id="captcha"></div><section data-install-panel hidden>
+<button class="btn secondary" type="button">Installera Gruppchat</button>
+<details><summary>Installationsguide</summary>
+<ol><li>Klicka på Installera Gruppchat.</li><li>Bekräfta installationen.</li><li>Vänta tills installationen är klar.</li><li data-install-launch></li></ol>
+<p class="hint" data-install-fallback></p></details></section><button id="admin-start-btn" class="btn secondary" type="button">🛡️ Admin</button><div id="dev-mode" class="hint" role="status"></div><div id="saved-chats" class="saved-chats"></div><div id="error" class="error" hidden></div>
 </div>
 </div>
 </section>
 
 <section id="chat-screen" class="screen">
 <header class="header">
-<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.2</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><span id="count" class="online-count">0 online</span></div></div></div>
+<div class="header-left"><button id="back" class="icon" title="Lämna">←</button><span class="app-version app-version-header">Version: 2.3</span><div style="display:flex;align-items:center;gap:9px"><span id="group-icon" class="group-icon-mini">💬</span><div><h2 id="title">Grupp</h2><span id="count" class="online-count">0 online</span></div></div></div>
 <div id="global-announcement" class="global-announcement" role="status" aria-live="polite"><span class="announcement-label">📢 Meddelande</span><span id="global-announcement-text" class="announcement-text"></span><button id="announcement-expand" type="button" title="Visa hela meddelandet" aria-label="Visa hela meddelandet">↕</button></div><div class="header-right"><button id="group-info-btn" class="icon" title="Gruppinfo">ⓘ</button><button id="settings-btn" class="icon" title="Inställningar">⚙️</button><button id="share-group" class="btn secondary" title="Dela gruppen">🔗 Dela</button><button id="copy" class="btn secondary code-button" title="Håll musen över för att visa koden">Kod <b id="code" class="code-text">••••••</b></button><button id="fullscreen" class="icon" title="Fullskärm">⛶</button></div>
 </header>
 <section class="room-rail" aria-label="Sparade grupper"><div class="rail-title">Dina grupper</div><nav id="room-tabs" aria-label="Grupper"></nav><div class="chat-actions"><button id="all-chats" class="btn secondary" type="button">Alla chattar</button><button id="leave-group" class="btn danger" type="button">Lämna grupp</button></div></section>
@@ -191,7 +198,11 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
   <div class="settings-card">
     <div class="settings-head"><h3>⚙️ Inställningar</h3><button id="settings-close" class="settings-close" type="button">✕</button></div>
     <div class="setting"><div class="setting-title">Ditt namn</div><div id="settings-name" class="setting-desc">-</div><div class="settings-actions"><button id="change-name-btn" class="btn secondary" type="button">Byt namn</button></div></div>
-  <div class="setting"><div class="setting-title">Närvaro</div><div class="setting-desc">I gruppen visas vilka som är online. En administratör kan se ungefär när appen senast var öppen i en aktiv flik.</div></div>
+  <section data-install-panel hidden>
+<button class="btn secondary" type="button">Installera Gruppchat</button>
+<details><summary>Installationsguide</summary>
+<ol><li>Klicka på Installera Gruppchat.</li><li>Bekräfta installationen.</li><li>Vänta tills installationen är klar.</li><li data-install-launch></li></ol>
+<p class="hint" data-install-fallback></p></details></section><div class="setting"><div class="setting-title">Närvaro</div><div class="setting-desc">I gruppen visas vilka som är online. En administratör kan se ungefär när appen senast var öppen i en aktiv flik.</div></div>
     <div class="setting"><div class="setting-row"><div><div class="setting-title">Notiser</div><div id="notify-status" class="setting-desc">Av</div></div><label class="switch"><input id="notify-toggle" type="checkbox"><span class="slider"></span></label></div></div>
     <div class="setting"><div class="setting-title">Notiser för</div><div class="setting-desc">Du får en riktig webbläsarnotis när någon skriver i en annan sparad grupp medan Gruppchat inte är aktivt.</div></div>
     <div class="setting"><div class="setting-title">Ny-meddelande-markeringar</div><div class="setting-desc">En liten siffra visas på grupper där du har nya meddelanden.</div></div>
@@ -276,6 +287,9 @@ input{width:100%;background:var(--surface2);color:var(--text);border:1px solid v
 </div>
 
 <div id="send-state" class="send-state" role="status" aria-live="polite"></div>
-<script type="module" src="./app.js?v=2.2"></script>
+<div class="pwa-notice" id="pwa-offline" role="status" hidden>Ingen internetanslutning. Chatten ansluter igen när du är online.</div>
+<div class="pwa-notice" id="pwa-update" role="status" hidden>En uppdatering är klar. Skicka klart eventuella utkast först. <button class="btn secondary" type="button" id="pwa-reload">Ladda om</button></div>
+<script type="module" src="./pwa.js?v=2.3"></script>
+<script type="module" src="./app.js?v=2.3"></script>
 </body>
 </html>

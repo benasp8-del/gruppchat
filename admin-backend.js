@@ -1,5 +1,5 @@
-import { deployment, sandbox } from './config.js';
-import { validClientKey } from './backend.js';
+import { deployment, sandbox } from './config.js?v=2.3';
+import { validClientKey } from './backend.js?v=2.3';
 
 export async function connectAdmin() {
   if (!sandbox && deployment.loadAdminDemo) return deployment.loadAdminDemo();

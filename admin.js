@@ -1,7 +1,7 @@
-import { connectAdmin } from './admin-backend.js';
-import { deployment, sandbox } from './config.js';
-import { captchaToken } from './turnstile.js';
-import { activityChart, messageLineChart } from './charts.js?v=2.1.1';
+import { connectAdmin } from './admin-backend.js?v=2.3';
+import { deployment, sandbox } from './config.js?v=2.3';
+import { captchaToken } from './turnstile.js?v=2.3';
+import { activityChart, messageLineChart } from './charts.js?v=2.3';
 
 const $ = id => document.getElementById(id);
 const modal = $('admin-modal');
