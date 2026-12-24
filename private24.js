@@ -1,7 +1,8 @@
 import { compareMessages, PAGE_SIZE } from './backend.js?v=2.4';
 
-export function privateChat({ $, db, rpc, node, button, identity, report }) {
+export function privateChat({ $, db, rpc, node, button, identity, hasRoom, report }) {
   const panel=$('private-panel'), roster=$('private-people'), log=$('private-log'), form=$('private-form');
+  const screen=$('chat-screen');
   let directory, active, rows=new Map(), closeWatch, timer, lastTyping=0, fetching=false, initial=false;
   let older=false, reading, epoch=0, revision=0, draft;
   const urls=new Set();
@@ -9,14 +10,24 @@ export function privateChat({ $, db, rpc, node, button, identity, report }) {
   const categories={harassment:'Trakasserier',spam:'Spam',privacy:'Integritet',other:'Övrigt'};
   const current=()=>directory?.people.find(person=>person.thread===active);
   const close=()=>{
+    const wasOpen=!panel.hidden;
     epoch++; revision++; panel.hidden=true; clearTimeout(timer);
+    $('private-directory').hidden=true;
+    screen.classList.remove('gc241-dm');
+    $('groups-toggle').setAttribute('aria-pressed','true');
+    $('private-toggle').setAttribute('aria-pressed','false');
+    if(wasOpen&&!hasRoom()) {
+      screen.classList.remove('active');
+      $('join-screen').classList.add('active');
+    }
     closeWatch?.(); closeWatch=null; active=null; directory=null; rows.clear(); draft=null;
     for(const url of urls) URL.revokeObjectURL(url);
     urls.clear();
     for (const image of log.querySelectorAll('img')) imageObserver.unobserve(image);
     log.replaceChildren(); roster.replaceChildren(); $('friend-result').replaceChildren(); form.reset();
     $('private-error').textContent='';
-    $('friend-id').textContent=''; $('private-toggle').textContent='Privat';
+    $('friend-id').textContent=''; $('private-toggle').textContent='DM:s';
+    $('private-heading').textContent='Välj en privat konversation';
   };
   async function act(id,action) {
     await rpc('friend_action',{p_person:id,p_action:action});
@@ -26,7 +37,7 @@ export function privateChat({ $, db, rpc, node, button, identity, report }) {
   function showDirectory() {
     $('friend-id').textContent=directory.mine;
     const pending=directory.people.filter(p=>p.status==='pending'&&!p.outgoing).length;
-    $('private-toggle').textContent='Privat'+(pending?' · '+pending+' väntande':'');
+    $('private-toggle').textContent='DM:s'+(pending?' · '+pending:'');
     const savedFocus=document.activeElement;
     const focused=roster.contains(savedFocus);
     const focusIndex=focused?[...roster.querySelectorAll('button')].indexOf(savedFocus):-1;
@@ -73,6 +84,11 @@ export function privateChat({ $, db, rpc, node, button, identity, report }) {
   async function open() {
     if(!identity() || !db.chatFeatures) throw Error('Välj först ett namn i Gruppchat.');
     panel.hidden=false;
+    $('private-directory').hidden=false;
+    screen.classList.add('active','gc241-dm');
+    $('join-screen').classList.remove('active');
+    $('groups-toggle').setAttribute('aria-pressed','false');
+    $('private-toggle').setAttribute('aria-pressed','true');
     await tick();
   }
   function personResult(person) {
@@ -151,6 +167,7 @@ export function privateChat({ $, db, rpc, node, button, identity, report }) {
     if(thread===active) return;
     const version=++epoch;
     active=thread; draft=null; lastTyping=0; reading=null; fetching=false; initial=true;
+    $('private-heading').textContent=current()?.name || 'Privat konversation';
     rows=new Map(); closeWatch?.(); form.reset();
     $('private-older').hidden=true;
     for(const image of log.querySelectorAll('img')) imageObserver.unobserve(image);
@@ -218,7 +235,7 @@ export function privateChat({ $, db, rpc, node, button, identity, report }) {
     finally { submit.disabled=false; }
   });
   $('private-emoji').onclick=()=>{input.setRangeText('🙂',input.selectionStart,input.selectionEnd,'end');input.focus();};
-  $('private-close').onclick=close;
+  $('groups-toggle').onclick=close;
   panel.addEventListener('keydown',event=>{ if(event.key==='Escape') close(); });
   for(const id of ['private-toggle','private-home']) $(id).onclick=()=>open().catch(report);
   return {close,fromGroup,refresh};

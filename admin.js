@@ -554,12 +554,30 @@ function usersPage(data) {
   const state = lists.users;
   const rows = records(data, 'users');
   const detail = el('div');
+  const testDetail = el('div');
+  async function testWindow(id, name) {
+    const args = { p_user:id };
+    const status = await rpc('friend_test_window', { ...args,p_action:'status' });
+    if (!testDetail.isConnected) return;
+    const active = Date.parse(status.expires_at)>Date.now();
+    const text = active ? 'Aktivt till ' + time(status.expires_at) : 'Ingen testpaus aktiv.';
+    const change = action(active ? 'Avsluta testpaus' : 'Pausa gränser i 15 minuter', () => {
+      confirmation(detail, active ? 'Avsluta testpausen' : 'Pausa vänförfrågningarnas gränser',
+        name + ' · ' + id + (active ? '' : '. Använd endast för testkonton. Blockeringar och dubblettskydd gäller fortfarande.'),
+        async () => {
+          await rpc('friend_test_window', { ...args,p_action:active?'disable':'enable' });
+          await testWindow(id,name);
+          feedback(active ? 'Testpausen avslutades.' : 'Testpausen är aktiv i 15 minuter.');
+        });
+    });
+    testDetail.replaceChildren(panel('Testpaus för ' + name,el('p',text),change));
+  }
   const sort = select([['name','Namn'],['recent','Senast aktiv'],['created','Registrerad'],['messages','Meddelanden']]);
   const filter = select([['all','Alla'],['online','Online'],['offline','Offline'],['suspended','Avstängda']]);
   sort.value = state.sort; filter.value = state.status;
   sort.onchange = filter.onchange = () => { state.sort = sort.value; state.status = filter.value; state.offset = 0; void openPage('users'); };
   const filters = el('div', '', 'gc21-controls'); filters.append(field('Sortera', sort), field('Konton', filter));
-  page.append(toolbar(state, 'Sök användare'), filters, detail, table(
+  page.append(toolbar(state, 'Sök användare'), filters, detail, testDetail, table(
     ['Namn och användar-ID', 'Grupper', 'Meddelanden', 'Registrerad', 'Närvaro', 'Senast aktiv', 'Kontostatus', 'Åtgärd'],
     rows.map(row => {
       const id = row.user_id ?? row.id;
@@ -581,9 +599,11 @@ function usersPage(data) {
       });
       const minutesAgo = Math.max(0, Math.floor((Date.now() - Date.parse(row.seen_at)) / 60000));
       const seen = Number.isFinite(minutesAgo) ? minutesAgo < 60 ? `För ${minutesAgo} min sedan` : time(row.seen_at) : 'Ingen närvaro registrerad';
+      const actions=el('div');
+      actions.append(toggle,action('Testpaus',()=>testWindow(id,name)));
       return [identity, count(row.group_count ?? row.room_count ?? row.rooms_count ?? row.rooms), count(row.message_count ?? row.messages_count ?? row.messages),
         time(row.created_at ?? row.registered_at), row.online ? 'Online' : 'Offline', seen,
-        suspended ? until ? 'Till ' + time(until) : 'Tills vidare' : 'Aktiv', toggle];
+        suspended ? until ? 'Till ' + time(until) : 'Tills vidare' : 'Aktiv', actions];
     }), 'Inga användare matchar sökningen.'), pagination(state, rows, data));
 }
 function roomsPage(data) {

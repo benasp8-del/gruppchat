@@ -3,7 +3,7 @@ import { captchaToken } from './turnstile.js?v=2.3';
 import { connect, compareMessages, cursor, PAGE_SIZE } from './backend.js?v=2.4';
 import { activityChart } from './charts.js?v=2.3';
 import { chatFeatures } from './chat22.js?v=2.3';
-import { privateChat } from './private24.js?v=2.4';
+import { privateChat } from './private24.js?v=2.4.1';
 
 const $ = id => document.getElementById(id);
 const db = await connect(sandbox).catch(error => {
@@ -13,7 +13,7 @@ const db = await connect(sandbox).catch(error => {
 });
 const box = $('messages');
 const older = $('older');
-const dm = privateChat({ $, db, rpc, node, button, identity:()=>profile && uid, report:error=>{ $('private-error').textContent=error.message||String(error); if($('private-panel').hidden) report(error); } });
+const dm = privateChat({ $, db, rpc, node, button, identity:()=>profile && uid, hasRoom:()=>Boolean(room), report:error=>{ $('private-error').textContent=error.message||String(error); if($('private-panel').hidden) report(error); } });
 const features = chatFeatures({ $, db, rpc, node, button, state: () => ({ uid, members, view }), drawRooms, merge, bottom, nearBottom, loadOlder, report });
 $('poll-open').hidden = !db.chatFeatures;
 const formatTime = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit' });
@@ -352,6 +352,7 @@ function receive(row, event) {
   }
 }
 function resetRoom() {
+  dm.close();
   opening++;
   clearStatus();
   room = null;
@@ -421,6 +422,7 @@ async function refreshRoom() {
   }
 }
 async function openRoom(id) {
+  dm.close();
   rejectOffline();
   if (room?.id === id && view?.channel === 'chat' && !view.loadFailed) return;
   const version = ++opening;
@@ -1239,7 +1241,7 @@ for (const [dialog, close] of [
   ['group-customize-modal', 'group-customize-close']
 ]) closeDialog(dialog, close);
 for (const id of ['admin-start-btn', 'admin-open-btn', 'lock-admin-btn', 'gc2-suspended-admin']) {
-  handle(id, 'click', async () => (await import('./admin.js?v=2.4')).openAdmin());
+  handle(id, 'click', async () => (await import('./admin.js?v=2.4.1')).openAdmin());
 }
 handle('gc2-suspended-check', 'click', refreshAccess);
 document.addEventListener('gc2-control-changed', () => loadControl().catch(report));

@@ -1,11 +1,18 @@
-.gc24-panel { position:fixed; z-index:90; inset:3vh max(12px,calc((100vw - 760px)/2));
-  padding:15px; border:1px solid var(--border); border-radius:14px; background:var(--surface);
-  display:flex; flex-direction:column; gap:7px; overflow:auto; box-shadow:0 12px 40px #000b; }
-.gc24-panel[hidden],#private-form[hidden],.gc24-report[hidden] { display:none; }
-.gc24-panel header,.gc24-person,#friend-search,#private-form { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.gc24-panel header { justify-content:space-between; }
+#private-panel { display:flex; flex-direction:column; gap:8px; min-width:0; padding:14px; }
+#private-directory { flex:1; min-height:0; overflow:auto; padding:8px; }
+#private-directory:not([hidden]) ~ .chat-actions { display:none; }
+#private-directory input { width:100%; min-width:0; }
+#private-directory .btn, .gc241-tabs .btn { padding:5px 7px; }
+.gc241-tabs { display:flex; gap:5px; flex-wrap:wrap; }
+.gc241-tabs [aria-pressed=true] { border-color:#8c72bc; background:#40305d; }
+#chat-screen.gc241-dm #group-main, #chat-screen.gc241-dm .sidebar,
+#chat-screen.gc241-dm #group-info-btn, #chat-screen.gc241-dm #share-group,
+#chat-screen.gc241-dm #copy, #chat-screen.gc241-dm #group-icon, #chat-screen.gc241-dm #count,
+#chat-screen:not(.gc241-dm) #dm-header,
+#chat-screen.gc241-dm #title, #chat-screen.gc241-dm #room-tabs,
+#private-panel[hidden],#private-directory[hidden] { display:none!important; }
 .gc24-panel h2,.gc24-panel p { margin:0; }
-#private-people { max-height:24vh; min-height:40px; overflow:auto; }
+#private-people { min-height:40px; }
 #private-log { flex:1; min-height:90px; overflow:auto; overflow-anchor:none; padding:4px; }
 .gc24-message { margin:5px 0; padding:8px; border-radius:8px; overflow-wrap:anywhere; background:var(--surface2); }
 .gc24-message.own { border-left:3px solid var(--primary); }
@@ -14,3 +21,9 @@
 #private-error { color:#f6acac; }
 #private-file { max-width:200px; }
 #private-input { flex:1; min-width:155px; }
+
+@media(max-width:700px) {
+  #chat-screen .gc241-tabs { display:flex; }
+  #chat-screen.gc241-dm .room-rail { flex-direction:column; max-height:34vh; }
+  #chat-screen.gc241-dm #private-directory { flex:0 1 auto; }
+}
